@@ -1,0 +1,23 @@
+{
+  "artifact": "heldout-reproduction-2026-11-28",
+  "amendment": "A4 (step-5 independent reproduction; regeneration only, no scoring or analysis)",
+  "date_utc": "2026-11-28",
+  "trigger": "external review noted only two recorded byte-identity checks in the generation manifest; this is the third, run and recorded during the review cycle",
+  "generator": {
+    "path": "research/v2/generators/synthetic_corpus.py",
+    "git_blob_sha1": "f8f01816bd9b6e0e6b2dc2630be7c170d3fa914f",
+    "source_commit": "0b8d057 (research/v2 head, Amendment A4 freeze)"
+  },
+  "argv": ["--out", "OUT", "--family", "all", "--seeds", "10-29"],
+  "host": {"python": "3.10.12", "platform": "Linux x86-64 (sandbox)"},
+  "reference": "per_file_sha256 in research/v2/results/raw/heldout-generation-2026-11-26.json",
+  "files_compared": 720,
+  "result": "PASS - all byte-identical",
+  "extra_files": ["manifest.json (the generator's own run manifest; expected, not part of the 720)"],
+  "prior_checks": [
+    "spot_check_a4_s2: 36 files, PASS (heldout-generation-2026-11-26.json)",
+    "full_corpus_regeneration: 720 files, PASS (heldout-generation-2026-11-26.json)",
+    "fresh-clone rebuild during A4 close-out, 27 November 2026: 720/720 byte-identical (recorded in the close-out trail, not previously committed as a repo artifact)"
+  ],
+  "scope_note": "Determinism evidence only. No detector, baseline or scoring output was produced or measured. This record changes no result."
+}
