@@ -1,6 +1,6 @@
-# Baseline activation and research status
+# v2 detector evaluation and baseline activation
 
-Gate A is still OPEN. This directory contains a frozen design, pinned environment evidence and activation tooling. It does not yet contain a v2 detector or held-out accuracy/performance results. Read `protocol.md`, including the dated Zeek package correction.
+Gate A is CLOSED (see `results/gate-a-readiness-2026-11-24.md`). This directory contains the v2 sliding-window scan detector (`detectors/v2_detector.py`), the evaluation protocol (`protocol.md`, Amendments A1-A4), dev-corpus operating-point selection (`operating-point-selection.md`), the evaluator contract (`evaluator-contract.md`), the synthetic corpus generator and spec (`generators/`), and all results under `results/`, including the held-out A4 evaluation. Headline held-out result: v2 recall 155/160 (0.96875, bootstrap 95% CI [0.94375, 0.9875]); Zeek 8 and Snort 3 at default configurations produced no detections on the same inputs, an interaction with TEST-NET addressing and local classification documented in `results/baseline-caveats-2026-11-22.md`. All traces are synthetic, produced by the frozen generator; these results establish performance on held-out synthetic traces only and say nothing about real network traffic. The offline baseline-activation tooling below is unchanged.
 
 ## Offline activation runner
 
