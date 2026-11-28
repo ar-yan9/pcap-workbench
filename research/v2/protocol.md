@@ -1,6 +1,6 @@
 # Port-scan v2 evaluation protocol
 
-Protocol version: 0.2, 13 November 2026. Status: preregistered design, Gate A OPEN. No v2 accuracy, baseline-comparison or performance results exist yet. Changes after pilot work require a dated amendment stating what was observed and which data remain held out.
+Protocol version: 0.2, 13 November 2026. Status: Gate A CLOSED since 24 November 2026 (see results/gate-a-readiness-2026-11-24.md); the held-out Amendment A4 evaluation ran 26 November 2026 and its results are in results/raw/. This status sentence originally read "preregistered design, Gate A OPEN. No v2 accuracy, baseline-comparison or performance results exist yet." and is the only line updated after preregistration; the protocol and amendments below are unchanged. Changes after pilot work require a dated amendment stating what was observed and which data remain held out.
 
 ## Scope and immutable starting point
 
