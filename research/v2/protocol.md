@@ -308,3 +308,62 @@ Amendment A1, not generic Zeek capability.
    batch; record run manifests. Analyze per section 4; write results with
    raw JSON records preserved. Report, then reproduce independently
    before any paper text is written from these numbers.
+
+## Amendment A5: post-hoc diagnostics on the frozen held-out corpus, 29 November 2026
+
+Accepted 29 November 2026 and frozen in version control before any of the
+runs below; remote publication follows separately. Motivated by external
+review of the manuscript. Everything in this amendment is post-hoc: the
+frozen corpus, specification, evaluator contract, matcher, v2 detector,
+the selected operating point (W=300, T=5) and all Amendment A4 results do
+not change regardless of what these diagnostics show. Each diagnostic
+output is separately labeled, preserved and published raw whatever its
+direction, and is never merged into the predeclared headline numbers.
+
+1. **S2: re-addressed Zeek held-out run.** Repeat the exact A4 Zeek
+   baseline held-out run (same pinned packages, same traces, same matcher
+   and contract gates) with the single added policy line `redef
+   Site::private_address_space_is_local = F;` - the exact A3-S1 knob, now
+   applied to held-out seeds 10..29. A4 deliberately contained no
+   re-addressed variant; S2 quantifies the A3 TEST-NET interaction on
+   held-out data as a labeled diagnostic. All detection thresholds and
+   suppression remain the package defaults. Raw record:
+   results/raw/heldout-baseline-s2-zeek-readdressed-2026-11-29.json.
+
+2. **S3: tuned Snort sensitivity diagnostic.** Repeat the A4 Snort
+   held-out run with port_scan inspector sensitivity settings chosen
+   against the mechanism documented in
+   results/baseline-caveats-2026-11-22.md (slow, low-count, distributed
+   and non-SYN techniques; background-noise calibration). This is
+   explicitly a tuning exercise and is labeled as such: it answers
+   whether the defaults can be made to see this corpus, not whether they
+   do. Raw record:
+   results/raw/heldout-baseline-s3-snort-tuned-2026-11-29.json.
+
+3. **S4: decision-delay statistic.** A scoring variant that retains the
+   v2 detector's per-alert decision_time_ns (emitted at runtime but not
+   retained in the frozen A4 scoring record) and reports alert decision
+   delay relative to episode first-probe time. The detector code and its
+   alert content do not change; only retention in the scoring record is
+   added. Raw record:
+   results/raw/heldout-decision-delay-2026-11-29.json.
+
+4. **Reader hardening (code change, not a result).** Add a capture
+   link-type check and skipped-packet counters to the pcap reader, as
+   announced in the manuscript's Limitations section. No frozen artifact
+   changes. The hardened reader must produce byte-identical alerts on the
+   frozen corpus; that equivalence is demonstrated by re-run and recorded
+   with the change.
+
+Engine rebuild note. The A4 engines were rebuilt on 29 November 2026 from
+the pinned sources and flags of engines/PROVISIONING-v0.1.md after the
+25 November sandbox wipe destroyed the original build tree. Binary
+digests differ from the A1/A4 records because the build host changed;
+they are recorded in each diagnostic's raw JSON. The A4 activation
+controls (600-packet positive, 64-packet negative) are re-run and must
+pass on the rebuilt binaries before any diagnostic above runs.
+
+Rebuilt binary digests (29 November 2026, this build host):
+- zeek 8.0.11: 18d2886e122f7e4b68356d8b278519d8b2b0176ce72287eb3dbbaec1f772f085
+- snort 3.13.2.0: 228abfaa24160d46220208202aa2ec9bb640a89a133579ef66e8e59e089c4d83
+- libdaq 3.0.29: rebuilt alongside snort from the pinned tag
