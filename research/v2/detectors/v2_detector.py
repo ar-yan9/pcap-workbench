@@ -172,11 +172,20 @@ def _ip(b):
     return ':'.join('%x' % struct.unpack('!H', b[i:i+2])[0] for i in range(0, 16, 2))
 
 
-def read_pcap(path):
+def read_pcap(path, stats=None):
     """Yield (t_ns, number, src, dst, sport, dport, flags, af) from a pcap.
 
-    Rejects non-monotonic timestamps. Supports Ethernet + IPv4/IPv6 TCP.
+    Rejects non-monotonic timestamps and non-Ethernet link types.
+    Supports Ethernet + IPv4/IPv6 TCP. When stats (a dict) is given it is
+    filled with packet and skip counters, so a silent run shows what was
+    skipped instead of looking like a clean capture (Amendment A5 item 4).
     """
+    if stats is None:
+        stats = {}
+    for k in ('packets', 'skipped_short_frame', 'skipped_non_ip',
+              'skipped_ipv4_non_tcp', 'skipped_ipv4_fragment',
+              'skipped_ipv6_non_tcp_or_ext'):
+        stats[k] = 0
     data = open(path, 'rb').read()
     if data[:4] == struct.pack('<I', 0xa1b2c3d4):
         endian, nano = '<', False
@@ -188,6 +197,9 @@ def read_pcap(path):
         endian, nano = '>', True
     else:
         raise ValueError('not a pcap file')
+    network = struct.unpack(endian + 'I', data[20:24])[0]
+    if network != 1:
+        raise ValueError('unsupported link type %d: expected Ethernet (1)' % network)
     off, number, last_t = 24, 0, None
     while off + 16 <= len(data):
         sec, frac, incl, _ = struct.unpack(endian + 'IIII', data[off:off+16])
@@ -199,7 +211,9 @@ def read_pcap(path):
         if last_t is not None and t_ns < last_t:
             raise ValueError('unsorted capture: packet %d out of order' % number)
         last_t = t_ns
+        stats['packets'] += 1
         if len(frame) < 14:
+            stats['skipped_short_frame'] += 1
             continue
         kind = struct.unpack('!H', frame[12:14])[0]
         base = 14
@@ -212,9 +226,11 @@ def read_pcap(path):
             ip = frame[base:]
             ihl = (ip[0] & 0x0f) * 4
             if ip[9] != 6 or len(ip) < ihl + 14:
+                stats['skipped_ipv4_non_tcp'] += 1
                 continue
             frag = struct.unpack('!H', ip[6:8])[0]
             if frag & 0x3fff:
+                stats['skipped_ipv4_fragment'] += 1
                 continue  # non-first fragments carry no flags
             sport, dport = struct.unpack('!HH', ip[ihl:ihl+4])
             flags = ip[ihl+13]
@@ -222,23 +238,30 @@ def read_pcap(path):
         elif kind == 0x86dd and len(frame) >= base + 40:
             ip = frame[base:]
             if ip[6] != 6:
+                stats['skipped_ipv6_non_tcp_or_ext'] += 1
                 continue
             sport, dport = struct.unpack('!HH', ip[40:44])
             flags = ip[40+13]
             yield (t_ns, number, ip[8:24], ip[24:40], sport, dport, flags, 'ipv6')
+        else:
+            stats['skipped_non_ip'] += 1
 
 
 def run(capture, window_s, threshold):
     det = V2Detector(window_s, threshold)
+    stats = {}
     try:
-        for ev in read_pcap(capture):
+        for ev in read_pcap(capture, stats):
             det.process(*ev)
     except StateCapExhausted as exc:
         s = det.summary()
         s['caps_exhausted'] = True
         s['exhausted_on'] = exc.which
+        s['reader'] = stats
         return det.alerts, s
-    return det.alerts, det.summary()
+    s = det.summary()
+    s['reader'] = stats
+    return det.alerts, s
 
 
 def main(argv=None):
