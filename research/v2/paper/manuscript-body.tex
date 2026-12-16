@@ -1,0 +1,426 @@
+% Port-scan v2 manuscript body, rebuilt 16 December 2026 from committed records.
+%
+% Why this file exists: the previous manuscript source was never committed and
+% the only copy is gone. Every number here is traceable to a record in
+% research/v2/results/raw/; the record is named in the paragraph that uses it.
+% Format: article/twocolumn here so it compiles anywhere; swapping in
+% IEEEtran is a preamble change, not a rewrite.
+%
+% Numbers and their records:
+%   heldout-scoring-2026-11-26.json / heldout-analysis-2026-11-26.json  (A4)
+%   heldout-baseline-s2-zeek-readdressed-2026-11-29.json               (A5-S2)
+%   heldout-baseline-s3-snort-tuned-2026-11-29.json                    (A5-S3)
+%   heldout-decision-delay-2026-11-29.json                             (A5-S4)
+%   reader-hardening-2026-11-29.json                                   (A5-4)
+%   resource-suite-2026-12-16.json                                     (A6)
+%   dev-selection-2026-11-18.json                                      (selection)
+%   ablation-components-2026-12-16.json                                (A7)
+
+\documentclass[10pt,twocolumn]{article}
+\usepackage[margin=0.72in]{geometry}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\setlength{\columnsep}{0.25in}
+\pagestyle{empty}
+
+\title{\vspace{-1.4em}\Large A Sliding-Window Detector for TCP Scan Families:\\
+Design, Held-Out Evaluation, and What It Costs}
+\author{Aryan\\\small Master of Computer Applications, Amity University, Bengaluru, India\\
+\small \texttt{aryankumar6360@gmail.com}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+Port scanners are cheap to run and easy to miss. I describe a detector that
+watches TCP control-flag patterns in a sliding window and reports scan
+campaigns by family: vertical and horizontal SYN, FIN-only, NULL and Xmas
+probes, plus repeated bursts. The design has three parts I can defend
+separately: a threshold on distinct destination values rather than on packet
+counts, a rule that re-arms a key only after a quiet gap longer than the
+window, and an explicit state budget that refuses to evict silently. On 160
+held-out synthetic campaigns from a frozen generator the detector matches 155
+(96.9\%, bootstrap 95\% CI 94.4--98.8\%). Against the same traffic, Zeek 8 and
+Snort 3 at their shipped defaults match none, for a reason I document rather
+than exploit; when each is re-addressed or tuned to a comparable threshold they
+reach 65 and 100 of 160. I also report decision delay, the cost of running the
+detector at four input sizes, the sensitivity of the operating point, and an
+ablation of the two rules above. All traces are synthetic and the results say
+nothing about real network traffic.
+\end{abstract}
+
+\section{Introduction}
+
+A port scan is not an attack. It is the step before one, and it is the step
+that leaves a shape in the traffic: one host asking about many ports, or many
+hosts asked about one port, in a short span of time. Commercial and open
+sensors already look for this shape, and they do it well enough that a paper
+claiming a better scanner needs to be careful about what it is actually
+claiming.
+
+This paper is about a smaller question. If I build the detector myself, with
+the rules written down before the measurements, what does it do on traffic I
+never looked at while building it, what does it cost to run, and which of its
+parts are doing the work? Those three questions are the paper. I am not
+claiming a general improvement over Zeek or Snort, and I am not claiming these
+numbers transfer to a production network. Everything below is measured on
+synthetic traces from a generator frozen before the evaluation, and the
+limitations section says so again where it matters.
+
+The contributions are:
+\begin{itemize}\itemsep2pt
+\item a detector for five TCP scan families and repeated bursts, with each
+rule stated as a testable contract rather than tuned by hand;
+\item a held-out evaluation with a pre-registered split, a deterministic
+matcher and a cluster bootstrap, at 155 of 160 campaigns;
+\item a baseline comparison that separates what Zeek and Snort do at their
+shipped defaults from what they do once addressing or thresholds are made
+comparable;
+\item measurements of decision delay, run cost and state limits, an
+operating-point sensitivity table, and an ablation showing what the
+distinct-value rule and the re-arm rule each contribute.
+\end{itemize}
+
+\section{Related Work}
+
+Network intrusion detection has a long literature and this paper does not
+survey it. The relevant background is narrower. Zeek \cite{zeek} is a
+scriptable monitor whose scan detection lives in packages; Snort 3
+\cite{snort} ships a port-scan inspector with preset sensitivity levels; Nmap
+\cite{nmap} is the scanner whose behaviour defines the families I detect. The
+CIC-IDS2017 dataset \cite{cicids} is the usual public reference for scan
+detection, and it is also the reason I do not claim public-data results here:
+its port-scan traffic and its labels need an audit before they can score a
+detector, and I have not done that audit.
+
+\section{Detector}
+
+\subsection{Families and keys}
+A probe's family comes from the low six TCP control bits. A SYN probe carries
+the connection-request bit without an acknowledgment; the FIN, NULL and Xmas
+families are exact bit patterns (0x01, 0x00, 0x29) so that FIN+ACK, which is
+ordinary teardown, is never counted. Vertical keys are
+$(\text{source},\text{target},\text{family})$ and horizontal keys are
+$(\text{source},\text{port},\text{family})$; horizontal uses the same
+threshold as vertical, which is a declared convention and not a claim that the
+two are equivalent.
+
+\subsection{Threshold on distinct values}
+A key fires when the number of \emph{distinct} destination values in the
+inclusive window $[t-W, t]$ reaches $T$. Counting distinct values rather than
+probes is the rule that keeps a host retrying one port from looking like a
+scanner; Section~\ref{sec:ablation} measures what that rule is worth.
+
+\subsection{Re-arming}
+A key fires at most once per episode. It re-arms only when the gap since its
+last qualifying probe is strictly greater than $W$, so a campaign that pauses
+longer than the window and resumes is reported again, and a continuous
+campaign is not.
+
+\subsection{State budget}
+The detector keeps at most 100{,}000 active keys and 1{,}000{,}000 retained
+probe events. Reaching either raises a visible error that the run reports;
+nothing is evicted silently and no capped run is ever scored as complete.
+
+\section{Evaluation Method}
+
+\subsection{Corpus and split}
+The generator produces 18 families: five flag families, threshold-edge and
+repeated-burst variants, mixed families, three out-of-scope stress families
+(slow SYN, distributed SYN, UDP), and six benign families including ordinary
+sessions, few-port retries, approved administrative scanning, NAT-like shared
+sources, service discovery and FIN/ACK teardown. Thirty seeds per family give
+540 traces. Seeds 0--9 are development and 10--29 are held out; the split, the
+generator specification and the operating-point rule were frozen before any
+held-out trace existed. Regenerating the held-out corpus reproduced all 720
+files byte for byte.
+
+Mixed-family traces are excluded from primary recall by the evaluator
+contract, and the three stress families are reported separately rather than
+counted as successes. That leaves 160 held-out attack campaigns, twenty in
+each of eight families.
+
+\subsection{Matching and metrics}
+Alerts are matched to labelled campaigns one-to-one, same capture, same
+scanner, compatible family and target, with a pre-declared allowance for
+baseline decision time. Matching is maximum-cardinality, then minimum total
+time distance, then lexicographic, so it is deterministic. Recall is reported
+at campaign level, because episode-level recall can be inflated by
+segmentation. Uncertainty is a cluster bootstrap over traces, stratified by
+family, 10{,}000 resamples, engines paired on the same trace.
+
+\subsection{Baselines}
+Zeek 8.0.11 with the pinned bro-simple-scan and bro-is-darknet packages, and
+Snort 3.13.2.0 with its port-scan inspector, both at shipped defaults, both
+activated and validated on positive and negative controls before any held-out
+run. Two diagnostics follow: a Zeek run with only its private-address
+classification changed, and Snort at its low and high presets plus a
+hand-tuned threshold of 5 that mirrors the detector's $T$. These diagnostics
+are labelled as such and never merged into the default-configuration headline.
+
+\section{Results}
+\label{sec:results}
+
+\subsection{Detection}
+The detector matches 155 of 160 held-out campaigns, 0.96875, bootstrap 95\%
+interval 0.944 to 0.988. Seven of the eight families are at 20 of 20;
+threshold-edge SYN is at 15 of 20, and those five misses are the campaigns
+whose probe count sits exactly at the threshold edge, where the generator
+places one seed in four. Table~\ref{tab:perfamily} and
+Figure~\ref{fig:perfamily} give the per-family detail.
+
+\begin{table}[t]
+\centering
+\caption{Held-out campaigns matched, twenty per family. v2 is the detector in
+this paper; Zeek is the re-addressed diagnostic and Snort is the tuned $T=5$
+diagnostic, the two baseline runs closest to a fair comparison.}
+\label{tab:perfamily}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrrr}
+\hline
+Family & v2 & Zeek & Snort \\
+\hline
+Fast vertical SYN      & 20 & 20 & 20 \\
+Threshold-edge SYN     & 15 &  0 & 20 \\
+Horizontal SYN         & 20 &  5 & 20 \\
+FIN-only               & 20 &  0 &  0 \\
+NULL                   & 20 &  0 &  0 \\
+Xmas                   & 20 &  0 &  0 \\
+Repeated vertical      & 20 & 20 & 47$^{*}$ \\
+Repeated horizontal    & 20 & 20 & 47$^{*}$ \\
+\hline
+Total (of 160)         & 155 & 65 & 100 \\
+\hline
+\end{tabular}
+
+\vspace{2pt}
+{\scriptsize $^{*}$Snort alerts, not campaigns: it fires repeatedly inside one
+campaign. Its tuned run matches 100 of 160 campaigns and carries 3 duplicate
+alerts inside benign campaigns.}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/fig-perfamily.pdf}
+\caption{Campaigns matched per family, twenty per family. The detector covers
+all five flag families; Snort's tuned inspector covers SYN families and
+misses FIN, NULL and Xmas entirely; Zeek's package detects fast and repeated
+scans but not the threshold-edge or single-probe families. Source:
+heldout-scoring and the two A5 baseline records.}
+\label{fig:perfamily}
+\end{figure}
+
+\subsection{Baselines and the addressing interaction}
+At their shipped defaults, neither baseline matches a single campaign, and
+that result is not a win. Zeek 8 counts the IANA special-purpose ranges as
+local, and the corpus uses documentation addresses, so its tripwire is 250
+unique attempts rather than the 25 an outside scanner would need; Snort's
+default sensitivity assumes a background-noise level this synthetic traffic
+does not produce. Both produce alerts (Snort 20, all on the approved
+administrative scan, which is an expected alert), and neither is a fair
+comparison at that setting.
+
+The diagnostics move the comparison to something defensible.
+Figure~\ref{fig:configs} shows all seven configurations. Changing only Zeek's
+private-address classification lifts it from 0 to 65 campaigns with 114 alerts
+and 46 expected benign units. Snort's low preset stays at 0; the high preset
+reaches 1; the tuned threshold of 5 reaches 100 campaigns with 327 alerts, 59
+expected benign units and 3 duplicate alerts inside benign campaigns. So at a
+comparable threshold Snort covers the SYN families and none of FIN, NULL or
+Xmas, while the detector covers all five.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/fig-configs.pdf}
+\caption{Campaigns matched, of 160, for every configuration in the study. The
+two default rows are the unfair comparison and are shown so that the
+diagnostics can be read against them. Sources: heldout-scoring (defaults) and
+the A5-S2/S3 records.}
+\label{fig:configs}
+\end{figure}
+
+\subsection{Decision delay}
+For the 155 matched campaigns the delay from the first qualifying probe to the
+alert has a median of 0.163~s and a 90th percentile of 0.338~s, with a minimum
+of 0.061~s. The maximum, 280.0~s, is not a slow detector: it is a campaign
+whose own probes were spread across the window, so the threshold was only
+reached near its end. Threshold-edge campaigns sit at a median of 2.197~s for
+the same reason. Figure~\ref{fig:delay} shows the spread per family.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/fig-delay.pdf}
+\caption{Decision delay per family on a log scale: dot is the family median,
+dark bar reaches the 90th percentile, light bar the maximum. The long tail is
+the threshold-edge family, where the campaign itself is slow. Source:
+heldout-decision-delay record.}
+\label{fig:delay}
+\end{figure}
+
+\subsection{What the detector costs to run}
+I measured the detector rather than reasoning about its cost. Each measurement
+is a fresh process reading one capture, single-threaded, at $W=300$~s and
+$T=5$. Six synthetic workloads cover the shapes that stress different parts of
+the state, at 10{,}000, 25{,}000, 50{,}000 and 100{,}000 packets, three seeds,
+one warm-up and ten measured processes per cell: 720 measurements. Peak memory
+is the measured process's own high-water mark, with the 9.3~MB interpreter
+baseline subtracted, because a figure taken from outside the process reports
+the parent's memory instead.
+
+\begin{table}[t]
+\centering
+\caption{Run cost at 100{,}000 packets, medians over thirty measured
+processes per workload. Peak is the whole process; growth subtracts the
+9.3~MB interpreter baseline. Source: resource-suite-2026-12-16 record.}
+\label{tab:resources}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lrrrr}
+\hline
+Workload & Wall, s & Peak, MB & Growth, MB & Alerts \\
+\hline
+Benign sessions      & 0.202 & 24.2  & 14.9  & 0 \\
+Dense fan-out        & 0.419 & 78.3  & 69.0  & 1 \\
+Many keys            & 0.365 & 143.6 & 134.3 & cap \\
+Horizontal fan-out   & 0.557 & 142.1 & 132.8 & 1 \\
+Slow repeats         & 0.378 & 18.3  & 9.0   & 0 \\
+Mixture              & 0.413 & 76.7  & 67.4  & 2 \\
+\hline
+\end{tabular}
+\end{table}
+
+Throughput lands between 179{,}000 and 496{,}000 packets per second depending
+on the shape, which is one machine and one implementation, not a portable
+benchmark. Cost follows the state a workload creates. Sessions and slow
+repeats add 15~MB and 9~MB over the baseline at 100{,}000 packets because
+their keys expire; a dense fan-out on one key retains every probe in the
+window and costs 69~MB; workloads that keep a key per source or destination
+cost about 1.3~KB per active key, so 100{,}000 keys is roughly 133~MB.
+
+That is also where the detector stops. The many-keys workload reaches the key
+budget at 50{,}000 packets and the run ends with a visible cap-exhaustion
+status naming the key budget, rather than dropping state and reporting a clean
+run. A dense campaign from many distinct sources can exhaust that budget
+inside a five-minute window, and the honest answer is that the operator has to
+raise the budget or shard by source; the detector will not decide for them
+which keys to forget. Retained probes never came near their budget in any of
+the 720 measurements.
+
+\subsection{Sensitivity of the operating point}
+The two knobs were fixed on the development split before any held-out trace
+existed, and the grid I searched is worth showing.
+Table~\ref{tab:sensitivity} gives all twelve settings on identical
+development traces.
+
+\begin{table}[t]
+\centering
+\caption{Development-split sensitivity, 80 attack campaigns per setting.
+Recall is campaign-level; burden is expected benign alert units; violations
+are alerts on families that must stay silent. Source:
+dev-selection-2026-11-18 record.}
+\label{tab:sensitivity}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{rrrrrr}
+\hline
+$W$, s & $T$ & Recall & Matched & Burden & Viol. \\
+\hline
+ 10 &  5 & 0.950 & 76/80 & 10 & 0 \\
+ 10 & 10 & 0.900 & 72/80 & 10 & 0 \\
+ 10 & 15 & 0.875 & 70/80 & 10 & 0 \\
+ 10 & 20 & 0.700 & 56/80 & 10 & 0 \\
+ 60 &  5 & 0.950 & 76/80 & 10 & 0 \\
+ 60 & 10 & 0.900 & 72/80 & 10 & 0 \\
+ 60 & 15 & 0.875 & 70/80 & 10 & 0 \\
+ 60 & 20 & 0.738 & 59/80 & 10 & 0 \\
+300 &  5 & 0.975 & 78/80 & 21 & 0 \\
+300 & 10 & 0.900 & 72/80 & 10 & 0 \\
+300 & 15 & 0.875 & 70/80 & 10 & 0 \\
+300 & 20 & 0.738 & 59/80 & 10 & 0 \\
+\hline
+\end{tabular}
+\end{table}
+
+$T$ is the knob that matters. At a ten-second window recall falls from 0.950
+to 0.700 as the threshold goes from 5 to 20; at five minutes it falls from
+0.975 to 0.738. The window changes the outcome only at the lowest threshold,
+where 300~s recovers two more campaigns, and changes nothing for $T\ge10$.
+The selected point is the highest-recall setting that passes the budget, and
+it is also the only one carrying a visible benign burden, 21 units against 10
+elsewhere: the selection bought 2.5 recall points for roughly twice the benign
+alerts. A reader who would rather keep the quieter point is making a defensible
+call. No setting in the grid produced a zero-tolerance violation.
+
+\subsection{Ablation}
+\label{sec:ablation}
+Two rules carry the design, and I ran each of them against the frozen detector
+on the development split at the frozen operating point, changing one rule at a
+time. The frozen arm first had to reproduce the committed development row
+exactly, 78 of 80 campaigns and 21 benign units, which it did; that check is
+what makes the copied implementations admissible as evidence.
+
+Counting probes instead of distinct values changes nothing about detection:
+the same 78 of 80 campaigns, the same 149 of 151 episodes, the same benign
+burden. What it changes is the benign controls. It fires on nine of the ten
+few-port-retries traces, which are ordinary retries to a port the host already
+tried, and every one of those is a zero-tolerance violation. So the rule earns
+its place as a false-positive control, and that is now measured rather than
+asserted.
+
+Removing the re-arm rule leaves campaign recall untouched, 78 of 80, and
+collapses episode recall from 149 of 151 to 88 of 151 while dropping alert
+volume from 183 to 119. The rule is worth 61 episodes: without it a scanner
+that goes quiet for longer than the window and comes back is never flagged
+again in the same trace. Campaign-level recall alone cannot justify this rule,
+which is the reason both levels are reported.
+
+\section{Limitations}
+Everything here is synthetic. The corpus comes from a generator I wrote and
+froze, so the detector's 0.97 measures agreement with my own traffic model, not
+with a network. The generator's families are also the families the detector
+was designed for; a scan technique outside the five flag patterns is invisible
+to it, and the three stress families in the corpus, slow SYN, distributed SYN
+and UDP, produce no detections at all and are reported as out-of-scope rather
+than counted.
+
+The baseline comparison is honest about a mechanism but cannot be a general
+verdict on Zeek or Snort. Both were run offline on synthetic captures at
+documented defaults and at two diagnostics each; neither was tuned by an
+expert, and a real deployment with a tuned ruleset is a different comparison
+from this one. The TEST-NET addressing interaction is a property of the
+corpus, and I report it because hiding it would turn an artefact into a result.
+
+The cost numbers are one machine and one implementation. The read path skips
+1{,}121 IPv4 non-TCP packets across the 360 traces of the reproduction run and
+counts them rather than ignoring them; a different mix of traffic would shift
+both the skip counts and the throughput.
+
+\section{Conclusion}
+The detector matches 155 of 160 held-out synthetic campaigns, covers five flag
+families where the tuned Snort inspector covers only SYN, and does it inside a
+fraction of a second for campaigns that are not themselves slow. Its two
+design rules do different jobs, and the ablation shows which: distinct-value
+counting keeps retries from looking like scans, and re-arming keeps a scanner
+that returns from disappearing. The costs are modest and the limits are
+visible, which is what I wanted from a detector I have to explain.
+
+The code, the frozen generator, every raw record cited here and the
+reproduction scripts are in the public repository. A synthetic 0.97 is not
+evidence about a live network, and the next honest step is a capture I do not
+control.
+
+\begin{thebibliography}{9}
+\sloppy
+\footnotesize
+\bibitem{zeek} The Zeek Network Security Monitor. \texttt{docs.zeek.org}
+\bibitem{snort} Snort 3 documentation. \texttt{docs.snort.org}
+\bibitem{nmap} G.~F. Lyon, \emph{Nmap Network Scanning}. Insecure.Com LLC, 2009.
+\bibitem{cicids} I.~Sharafaldin, A.~H. Lashkari, and A.~A. Ghorbani, ``Toward
+generating a new intrusion detection dataset and intrusion traffic
+characterization,'' in \emph{Proc. ICISSP}, 2018.
+\end{thebibliography}
+
+\end{document}
