@@ -85,15 +85,33 @@ distinct-value rule and the re-arm rule each contribute.
 
 \section{Related Work}
 
-Network intrusion detection has a long literature and this paper does not
-survey it. The relevant background is narrower. Zeek \cite{zeek} is a
-scriptable monitor whose scan detection lives in packages; Snort 3
-\cite{snort} ships a port-scan inspector with preset sensitivity levels; Nmap
-\cite{nmap} is the scanner whose behaviour defines the families I detect. The
-CIC-IDS2017 dataset \cite{cicids} is the usual public reference for scan
-detection, and it is also the reason I do not claim public-data results here:
-its port-scan traffic and its labels need an audit before they can score a
-detector, and I have not done that audit.
+Scan detection has a long history and this paper does not survey it, but three
+strands matter here. The first is per-source counting with an explicit model
+behind the threshold: SPADE counts failed connections per source and scores
+them against the probability of seeing that many by chance \cite{spade}, and
+sequential hypothesis testing states the same idea as a likelihood ratio with
+a declared false-positive rate \cite{thps}. Both are the closest ancestors of
+the rule in Section~III, and both make a point this paper takes seriously: a
+threshold on distinct values is an approximation of a test, and it should be
+described as one. The second strand is worm containment, where scan detection
+is the first stage of a response loop and a false positive costs a blocked host
+rather than a noisy analyst \cite{weaver}. The third is the operational
+lineage: Bro established the model of an offline-readable event engine with
+detection written in a script \cite{bro}, Zeek is its successor \cite{zeek},
+and Snort's port-scan inspector is the same idea inside a signature engine
+\cite{snort}. The families this paper detects are the ones Nmap produces, and
+its documentation is the reference for them \cite{nmap}.
+
+Flow-level detection has its own literature, surveyed in \cite{sperotto}, and
+the trade is the mirror image of the one made here: flow records lose the
+flag-level detail that separates a FIN probe from an ordinary teardown, and
+gain a scale this offline detector does not attempt.
+
+The usual public benchmark for scan detection is CIC-IDS2017 \cite{cicids}.
+Two audits of that dataset and its successor document labelling errors and
+capture artefacts that make it a poor scoring target for a detector of this
+kind \cite{engelen,liu}. I cite them because the absence of public-data results
+in this paper is a choice I want visible, not a gap the reader has to find.
 
 \section{Detector}
 
@@ -205,11 +223,12 @@ alerts inside benign campaigns.}
 \begin{figure}[t]
 \centering
 \includegraphics[width=\columnwidth]{figs/fig-perfamily.pdf}
-\caption{Campaigns matched per family, twenty per family. The detector covers
-all five flag families; Snort's tuned inspector covers SYN families and
-misses FIN, NULL and Xmas entirely; Zeek's package detects fast and repeated
-scans but not the threshold-edge or single-probe families. Source:
-heldout-scoring and the two A5 baseline records.}
+\caption{Campaigns matched per family, twenty per family, for the detector
+and for the re-addressed Zeek diagnostic. Zeek's package detects fast and
+repeated scans but not the threshold-edge or single-probe families. The tuned
+Snort run is left out of this figure because its per-family counts are alerts
+rather than campaigns; it appears in Table~I instead. Source:
+heldout-scoring and the A5-S2 record.}
 \label{fig:perfamily}
 \end{figure}
 
@@ -412,15 +431,40 @@ reproduction scripts are in the public repository. A synthetic 0.97 is not
 evidence about a live network, and the next honest step is a capture I do not
 control.
 
-\begin{thebibliography}{9}
+\begin{thebibliography}{11}
 \sloppy
 \footnotesize
+\bibitem{bro} V.~Paxson, ``Bro: a system for detecting network intruders in
+real-time,'' \emph{Computer Networks}, vol.~31, no.~23--24, pp.~1523--1563,
+1999. doi:10.1016/S1389-1286(99)00112-7.
 \bibitem{zeek} The Zeek Network Security Monitor. \texttt{docs.zeek.org}
 \bibitem{snort} Snort 3 documentation. \texttt{docs.snort.org}
 \bibitem{nmap} G.~F. Lyon, \emph{Nmap Network Scanning}. Insecure.Com LLC, 2009.
+\bibitem{spade} S.~Staniford, J.~A. Hoagland, and J.~M. McAlerney, ``Practical
+automated detection of stealthy portscans,'' \emph{Journal of Computer
+Security}, vol.~10, no.~1--2, pp.~105--136, 2002.
+doi:10.3233/JCS-2002-101-205.
+\bibitem{thps} J.~Jung, V.~Paxson, A.~W. Berger, and H.~Balakrishnan, ``Fast
+portscan detection using sequential hypothesis testing,'' in \emph{Proc. IEEE
+Symposium on Security and Privacy}, 2004. doi:10.1109/SECPRI.2004.1301325.
+\bibitem{weaver} N.~Weaver, S.~Staniford, and V.~Paxson, ``Very fast
+containment of scanning worms,'' in \emph{Proc. 13th USENIX Security
+Symposium}, 2004.
+\bibitem{sperotto} A.~Sperotto, G.~Schaffrath, S.~Sadre, C.~Morariu, A.~Pras,
+and B.~Stiller, ``An overview of IP flow-based intrusion detection,''
+\emph{IEEE Communications Surveys \& Tutorials}, vol.~12, no.~3, pp.~343--356,
+2010. doi:10.1109/SURV.2010.032210.00054.
 \bibitem{cicids} I.~Sharafaldin, A.~H. Lashkari, and A.~A. Ghorbani, ``Toward
 generating a new intrusion detection dataset and intrusion traffic
 characterization,'' in \emph{Proc. ICISSP}, 2018.
+doi:10.5220/0006639801080116.
+\bibitem{engelen} G.~Engelen, V.~Heijmans, E.~Rimmer, and W.~Joosen,
+``Troubleshooting an intrusion detection dataset: the CICIDS2017 case study,''
+in \emph{Proc. IEEE Security and Privacy Workshops (WTMC)}, 2021.
+\bibitem{liu} L.~Liu, G.~Engelen, T.~Lynar, D.~Essam, and W.~Joosen, ``Error
+prevalence in NIDS datasets: a case study on CIC-IDS-2017 and
+CSE-CIC-IDS2018,'' in \emph{Proc. IEEE Conference on Communications and Network
+Security (CNS)}, 2022. doi:10.1109/CNS56114.2022.9947235.
 \end{thebibliography}
 
 \end{document}
