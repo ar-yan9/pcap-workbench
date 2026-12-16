@@ -367,3 +367,46 @@ Rebuilt binary digests (29 November 2026, this build host):
 - zeek 8.0.11: 18d2886e122f7e4b68356d8b278519d8b2b0176ce72287eb3dbbaec1f772f085
 - snort 3.13.2.0: 228abfaa24160d46220208202aa2ec9bb640a89a133579ef66e8e59e089c4d83
 - libdaq 3.0.29: rebuilt alongside snort from the pinned tag
+
+## Amendment A6: resource and limit-behaviour suite, 16 December 2026
+
+What was observed before this amendment. The protocol names resource use and
+explicit limit behaviour as a research question, and the Metrics section asks
+for wall time, peak child RSS, CPU time, counts and output size. No such
+measurement exists on the branch: the only timing figures anywhere are
+shared-runner activation logs, which the protocol already rules out as
+benchmark evidence. The paper's performance claim is therefore unsupported as
+of this date.
+
+What this amendment authorises. A single-engine resource suite over the frozen
+v2 detector at its frozen operating point (W=300, T=5), on six purpose-built
+synthetic workloads at four input sizes (10k, 25k, 50k, 100k packets), three
+deterministic generation seeds, one warm-up and ten fresh-process measurements
+per cell: 72 cells, 720 measurements. Workloads: complete benign sessions
+between fixed host pairs; dense vertical SYN fan-out on one key; many-keys
+(one fresh source per packet, two keys per packet); horizontal fan-out; slow
+repeated probes spaced beyond W; and a four-block mixture. The workload builder
+and the measurement wrapper are in `runners/resource_suite.py` and
+`runners/resource_probe_child.py`; neither imports or edits the detector.
+
+Measurement rules fixed before running. One child process per measurement, no
+concurrency, single-threaded. Wall time from the parent clock, CPU from the
+child rusage. Peak memory is the measured child's own VmHWM after exec,
+reported by the child, because rusage `ru_maxrss` and an inherited VmHWM both
+carry the measuring parent's resident set at fork time (checked directly on
+this host before the suite ran; the first, discarded attempt used ru_maxrss
+and its numbers are not kept). The interpreter baseline is recorded per run, so
+detector-attributable growth is peak minus baseline. Active-key and
+retained-probe peaks are not instrumented in the frozen detector and are not
+reported; the cap status per run stands in for them.
+
+Scope limits declared here. These are synthetic resource inputs, not labelled
+evaluation traces, and none of them is drawn from the held-out corpus or the
+development split; no accuracy number is computed from them. Zeek and Snort are
+not installed on this host, so cross-engine resource comparison stays open and
+this amendment does not claim one. Absolute timings are one host's numbers and
+are reported as such, not as a portable benchmark.
+
+What remains held out and unchanged. The held-out corpus, its seeds, the frozen
+detector, the frozen revision-3 ZIP, tag v1.1.0 and every A4/A5 result are
+untouched. This amendment changes no threshold, no window and no classifier.
