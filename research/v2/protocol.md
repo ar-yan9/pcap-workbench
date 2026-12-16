@@ -410,3 +410,40 @@ are reported as such, not as a portable benchmark.
 What remains held out and unchanged. The held-out corpus, its seeds, the frozen
 detector, the frozen revision-3 ZIP, tag v1.1.0 and every A4/A5 result are
 untouched. This amendment changes no threshold, no window and no classifier.
+
+## Amendment A7: component ablation, 16 December 2026
+
+What was observed before this amendment. The detector's behaviour rests on two
+mechanisms that have never been separated from the rest of it: the threshold
+counts distinct values inside the window rather than probes, and a key re-arms
+only after a gap strictly longer than W. No record on this branch shows what
+either rule is worth. Without that, a reader has to take the design on trust,
+and a reviewer is entitled to ask whether the detector is a scan detector or a
+packet counter with extra steps.
+
+What this amendment authorises. One ablation over the development split
+(seeds 0..9, all 18 families) at the frozen operating point (W=300, T=5), with
+three arms: the shipped detector; a variant whose threshold counts qualifying
+probes in the window instead of distinct values; and a variant with the re-arm
+rule removed so a key fires at most once per trace. Both variants are
+subclasses of the frozen class with process() copied and exactly one rule
+changed, so the difference between arms is the rule and nothing else. The
+runner is `runners/ablation_components.py`.
+
+Faithfulness control, fixed before the run. The frozen arm must reproduce the
+committed development row for (W=300, T=5) in
+`results/raw/dev-selection-2026-11-18.json` exactly: 78 of 80 campaigns, 21
+expected alert units, no zero-tolerance violation. If it does not, the copied
+method bodies are not faithful and the runner refuses to write a record. This
+is the check that makes a copied implementation admissible as evidence.
+
+What is reported. Campaign-level recall (the selection metric), episode-level
+recall, expected benign alert units, zero-tolerance violations with the
+traces that produced them, and total alert volume per arm. No threshold is
+re-selected, nothing is tuned, and no arm is preferred after seeing the
+result: the ablation reports what each rule does.
+
+Scope limits declared here. Development split only; no held-out seed is
+generated, read or scored. The numbers describe the development corpus and do
+not become a held-out claim. The frozen detector, the frozen revision-3 ZIP,
+tag v1.1.0 and every A4/A5/A6 result are untouched.
