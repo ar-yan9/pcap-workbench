@@ -1,0 +1,72 @@
+% How much the operating point matters (v2 detector).
+%
+% Every number below comes from results/raw/dev-selection-2026-11-18.json,
+% the frozen development operating-point selection run under
+% operating-point-selection.md v1.0 and Amendments A2/A2.1. Development
+% seeds 0..9 only; no held-out seed appears in this table. Standalone
+% fragment: fold in as a subsection near the detection results.
+
+\subsection{How much the operating point matters}
+\label{sec:operating-point}
+
+The detector has two knobs, a window $W$ and a threshold $T$. I fixed both on
+the development split before any held-out trace existed, and the grid I
+searched is worth showing because it says how much the choice actually buys.
+Twelve settings ran over identical development traces: 80 attack campaigns in
+supported scope, scored at campaign level with the frozen matcher, plus the
+benign controls under the budget rule of Amendment A2. That rule allows an
+alert where benign traffic genuinely looks like a scan, counts duplicate
+alerts inside one campaign as burden, and disqualifies any setting that fires
+on a zero-tolerance family at all.
+
+\begin{table}[t]
+\centering
+\caption{Development-split sensitivity, 80 attack campaigns per setting.
+Recall is campaign-level with the frozen matcher; burden is expected benign
+alert units (the selection budget counts duplicates, not these); zero-tolerance
+violations are alerts on the three families that must stay silent. Counts are
+exact; recall is rounded to three decimals. Development seeds only.}
+\label{tab:sensitivity}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{rrrrrr}
+\hline
+$W$, s & $T$ & Recall & Matched & Burden & Viol. \\
+\hline
+ 10 &  5 & 0.950 & 76/80 & 10 & 0 \\
+ 10 & 10 & 0.900 & 72/80 & 10 & 0 \\
+ 10 & 15 & 0.875 & 70/80 & 10 & 0 \\
+ 10 & 20 & 0.700 & 56/80 & 10 & 0 \\
+ 60 &  5 & 0.950 & 76/80 & 10 & 0 \\
+ 60 & 10 & 0.900 & 72/80 & 10 & 0 \\
+ 60 & 15 & 0.875 & 70/80 & 10 & 0 \\
+ 60 & 20 & 0.738 & 59/80 & 10 & 0 \\
+300 &  5 & 0.975 & 78/80 & 21 & 0 \\
+300 & 10 & 0.900 & 72/80 & 10 & 0 \\
+300 & 15 & 0.875 & 70/80 & 10 & 0 \\
+300 & 20 & 0.738 & 59/80 & 10 & 0 \\
+\hline
+\end{tabular}
+\end{table}
+
+$T$ is the knob that matters. At a fixed ten-second window, recall falls from
+0.950 to 0.700 as the threshold goes from 5 to 20; at a five-minute window it
+falls from 0.975 to 0.738 over the same range. The window changes the outcome
+only at the lowest threshold, where 300 seconds recovers two more campaigns
+than 10 or 60 seconds, and it changes nothing at all at $T\ge 10$. That is a
+useful thing to know before tuning: raising the threshold costs recall in a
+straight line, and widening the window is close to free.
+
+The setting I selected, $W=300$~s and $T=5$, is the highest-recall point that
+passes the budget, at 78 of 80 campaigns. It is also the only setting in the
+grid that carries a visible benign burden: 21 expected alert units against 10
+for every other point. So the selection bought 2.5 points of development
+recall for roughly twice the benign alerts, and a reader who would rather keep
+the quieter operating point is making a defensible call. No setting in the
+grid produced a zero-tolerance violation.
+
+Two caveats keep this table in its place. It is development data, used to
+choose the operating point, so it is not evidence of held-out performance; the
+held-out evaluation reported above is the number that counts.
+And with 80 campaigns, one campaign is 1.25 recall points, so differences of a
+campaign or two here are not a trend.
