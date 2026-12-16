@@ -1,0 +1,80 @@
+% Resource use and limit behaviour of the frozen v2 detector.
+%
+% Every number below comes from results/raw/resource-suite-2026-12-16.json,
+% produced by runners/resource_suite.py under Amendment A6 of protocol.md.
+% The method was frozen before the suite ran. This is a standalone fragment:
+% it assumes only \section/\subsection, \label/\ref, \texttt and tabular, and
+% is meant to be folded into the manuscript as a subsection (suggested home:
+% after the detection results, before the limitations).
+%
+% Percent signs inside the text are escaped; keep them that way if you edit.
+
+\subsection{What the detector costs to run}
+\label{sec:resources}
+
+I measured the detector instead of reasoning about what it should cost. Each
+measurement is a fresh process reading one capture, single-threaded, at the
+operating point used everywhere else in this paper ($W=300$~s, $T=5$). Six
+synthetic workloads cover the shapes that stress different parts of the state:
+complete benign sessions, a dense vertical SYN fan-out that keeps every probe
+on one key, many short-lived keys from distinct sources, a horizontal fan-out,
+slow repeated probes spaced further apart than the window, and a mixture. Each
+runs at 10{,}000, 25{,}000, 50{,}000 and 100{,}000 packets, with three
+generation seeds, one warm-up and ten measured processes per cell: 720
+measurements. Wall time comes from the parent clock, CPU time from the child's
+own accounting, and peak memory from the measured process's high-water mark
+read inside that process. The last of those needed care: a figure taken from
+outside the process reports the parent's resident set rather than the child's,
+so the interpreter baseline (9.3~MB here) is reported separately and the
+detector's own growth is what the table shows. Amendment A6 records that
+correction and the exact method.
+
+\begin{table}[t]
+\centering
+\caption{Resource use at 100{,}000 packets, medians over 30 measured processes
+per workload (three seeds, ten each). Peak is the whole process; growth
+subtracts the 9.3~MB interpreter baseline. Alerts are for this workload only
+and are not accuracy results.}
+\label{tab:resources}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lrrrr}
+\hline
+Workload & Wall, s & Peak, MB & Growth, MB & Alerts \\
+\hline
+Benign sessions      & 0.202 & 24.2  & 14.9  & 0 \\
+Dense fan-out        & 0.419 & 78.3  & 69.0  & 1 \\
+Many keys            & 0.365 & 143.6 & 134.3 & cap \\
+Horizontal fan-out   & 0.557 & 142.1 & 132.8 & 1 \\
+Slow repeats         & 0.378 & 18.3  & 9.0   & 0 \\
+Mixture              & 0.413 & 76.7  & 67.4  & 2 \\
+\hline
+\end{tabular}
+\end{table}
+
+Throughput lands between 179{,}000 and 496{,}000 packets per second depending
+on the shape, which is the range this single-process Python implementation
+gives on one machine, not a portable benchmark. Cost grows with the state the
+workload creates, not with the packet count on its own. Benign sessions and
+slow repeated probes add about 15~MB and 9~MB over the baseline at
+100{,}000 packets because their keys expire and their windows stay small. A
+dense fan-out on a single key retains every probe in the window and costs
+69~MB. Workloads that keep a key per source or per destination cost the most:
+about 1.3~KB per active key, so 100{,}000 keys is roughly 133~MB.
+
+That last number is also where the detector stops. The contract sets a
+development budget of 100{,}000 active keys and 1{,}000{,}000 retained probe
+events, and it forbids silent eviction. The many-keys workload reaches the key
+budget at 50{,}000 packets and the run ends with a visible cap-exhaustion
+status naming the key budget, rather than dropping state and reporting a clean
+run. In practice a dense campaign from many distinct sources can exhaust that
+budget inside a five-minute window, and the honest answer is that the operator
+has to raise the budget with memory or shard by source; the detector will not
+quietly decide which keys to forget. Retained probes never came near their
+own budget in any of the 720 measurements.
+
+Two limits on these numbers. They are one host, one implementation and
+synthetic inputs built for resource shape, so they say nothing about accuracy
+and nothing about Zeek or Snort, which were not installed on this machine; a
+cross-engine resource comparison stays open. And they measure the offline
+analysis path, not a live capture stack.
