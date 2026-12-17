@@ -1,0 +1,58 @@
+{
+ "amendment": "A8 (protocol.md, frozen 17 December 2026 before any byte was fetched)",
+ "f1_obtainable_and_storable": {
+  "container_format": "pcapng (section header block 0x0A0D0D0A), not classic pcap; the frozen reader accepts only classic pcap, so a conversion step is required",
+  "conversion_demonstrated": "100 MB prefix converted block-by-block to classic pcap (linktype 1): 114401 packets, 102855245 bytes",
+  "full_friday_transfer_estimate_min": 6.9,
+  "measured_throughput_mb_s": 21.4,
+  "memory_note": "the frozen reader loads a capture in one piece, so a whole day cannot be read here; only a bounded window slice can be",
+  "ordering": "capture is near-sorted but not monotonic: 35 timestamp inversions in 114401 packets, largest backstep 13 ms; the detector rejects unsorted input by contract, so a small reorder buffer or an external sort with a stable original-ID map is required",
+  "status": "yes with two required preprocessing steps"
+ },
+ "f2_label_mapping": {
+  "clock_offset_estimate": "4h00m21s between capture clock and label clock; to be confirmed by matching many flow start times against packet times before any use",
+  "first_flow_timestamp": "2017-07-07 16:00:00",
+  "first_packet_timestamp_in_capture_clock": "2017-07-07T11:59:39.599128Z",
+  "identifying_columns_present": [
+   "Flow ID",
+   "Source IP",
+   "Source Port",
+   "Destination IP",
+   "Destination Port",
+   "Protocol",
+   "Timestamp",
+   "Label"
+  ],
+  "label_counts": {
+   "BENIGN": 127537,
+   "PortScan": 158930
+  },
+  "label_file": "traffic_labels/Friday-WorkingHours-Afternoon-PortScan.pcap_ISCX.csv.parquet from the mirror",
+  "machine_learning_variant_note": "the machine_learning CSVs carry 79 feature columns and no timestamp or address, so only the traffic_labels variant can support episode mapping",
+  "rows": 286467,
+  "status": "yes, tractable"
+ },
+ "f3_provenance": {
+  "detail": "the official distribution path no longer serves direct files, so the only usable source is a third-party mirror; provenance can be recorded as mirror URL, retrieval time, byte counts and SHA-256 of what was read, and the dataset citation, but there is no official checksum to compare against",
+  "prefix_bytes": 104857600,
+  "prefix_sha256": "cf7e777a5506b37b181c10a6e60d881f55c1e165b4946a40c9bbd5b26ce9432c",
+  "status": "partial"
+ },
+ "next_if_pursued": "stream the Friday capture through a pcapng-to-pcap converter and a reorder buffer, keep only the 13:40-15:45 capture-clock window, derive PortScan episodes from the traffic_labels file, confirm the clock offset, then report coverage and benign behaviour with the audit trail",
+ "purpose": "public-data feasibility gate; not a scoring run; no accuracy number is computed here",
+ "questions": {},
+ "run_date_utc": "2026-12-17T03:36:37Z",
+ "sources": {
+  "friday_capture_bytes": 8839309056,
+  "monday_capture_bytes": 10822507416,
+  "official_dataset_page": "https://www.unb.ca/cic/datasets/ids-2017.html",
+  "official_direct_download": "attempted https://cicresearch.ca/CICDataset/CIC-IDS-2017/CSVs/GeneratedLabelledFlows.zip - HTTP 302 to the UNB index page, no file served; the published direct links no longer deliver files",
+  "working_mirror": "https://huggingface.co/datasets/bvsam/cic-ids-2017 (third party, not the dataset owners)"
+ },
+ "what_was_not_done": [
+  "no scoring against CIC labels",
+  "no tuning of any kind",
+  "no full capture was downloaded or stored",
+  "no episode intervals were derived or committed"
+ ]
+}
