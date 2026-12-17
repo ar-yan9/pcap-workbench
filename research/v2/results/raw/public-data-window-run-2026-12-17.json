@@ -1,0 +1,93 @@
+{
+ "amendment": "A8 + A8.1 (window corrected from the label file alone before any detector run)",
+ "benign_behaviour": {
+  "alerts_on_other_addresses": 97,
+  "alerts_per_hour": 36.9,
+  "caveat": "this window also contains the DDoS block and normal working traffic; the 97 alerts are unmatched by the PortScan label file, which is not the same as being wrong, and the DDoS block is labelled in a different file",
+  "distinct_other_addresses": 10,
+  "window_hours": 2.63
+ },
+ "coverage": {
+  "alert_minutes_on_scanner": [
+   "16:55",
+   "17:14",
+   "17:51",
+   "18:08",
+   "18:22"
+  ],
+  "covered": 5,
+  "rule": "an episode counts as covered when the detector alerts on the labelled scanner address inside the episode interval or within 60 s after it",
+  "total": 6,
+  "uncovered": "the 16:05-16:06 episode, which has one distinct destination port and therefore sits below the frozen threshold of five"
+ },
+ "data": {
+  "conversion": "pcapng to classic pcap during the stream; packets sorted by (timestamp, original index) before the run so the frozen reader's monotonicity contract holds",
+  "dataset": "CIC-IDS2017, Friday-WorkingHours capture and Friday-WorkingHours-Afternoon-PortScan labels",
+  "retrieval": "third-party mirror https://huggingface.co/datasets/bvsam/cic-ids-2017; official links no longer serve files",
+  "source_capture_bytes": 8839309056,
+  "source_capture_sha256_streamed": "beff0dcce1eebc9b2454582f4dc8ed0ba0112b2c619a710bf03af93147254cd0",
+  "source_packets": 9997874,
+  "window_bytes": 1063966757,
+  "window_packets": 2120955,
+  "window_sha256": "fdac42fb7b392faf8cbc26cfc4f4b7d9d698a1443950583a9dbb817062d3d11f",
+  "window_utc": "15:55:00 to 18:33:00 (labelled PortScan min 16:05, max 18:23, plus ten minutes each side per A8.1)"
+ },
+ "detector": {
+  "active_keys": 9052,
+  "alerts": 102,
+  "caps_exhausted": false,
+  "configuration": "frozen v2 detector, W=300, T=5, unchanged",
+  "probes_seen": 194815,
+  "reader": {
+   "packets": 2120955,
+   "skipped_ipv4_non_tcp": 237394,
+   "skipped_ipv6_non_tcp_or_ext": 7808,
+   "skipped_non_ip": 16883
+  },
+  "runtime_s": 5.6
+ },
+ "episodes_from_labels": {
+  "count": 6,
+  "definition": "maximal runs of PortScan-labelled flows from the labelled scanner address with gaps not exceeding W",
+  "list": [
+   {
+    "distinct_ports": 1,
+    "end": "16:06:00",
+    "start": "16:05:00"
+   },
+   {
+    "distinct_ports": 5,
+    "end": "17:00:00",
+    "start": "16:52:00"
+   },
+   {
+    "distinct_ports": 5,
+    "end": "17:16:00",
+    "start": "17:14:00"
+   },
+   {
+    "distinct_ports": 998,
+    "end": "17:56:00",
+    "start": "17:51:00"
+   },
+   {
+    "distinct_ports": 1000,
+    "end": "18:13:00",
+    "start": "18:03:00"
+   },
+   {
+    "distinct_ports": 999,
+    "end": "18:23:00",
+    "start": "18:21:00"
+   }
+  ],
+  "scanner_address": "172.16.0.1 (NAT-internal; the external attacker 205.174.165.73 has no label rows)"
+ },
+ "next": "run the declared benign window (16:00-16:20) separately, match alerts to labels with a target-aware matcher rather than the 60 s rule used here, and report both windows together with the audit trail",
+ "run_date_utc": "2026-12-17T03:50:56Z",
+ "what_this_is_not": [
+  "not an accuracy number: the window was chosen to contain the labelled episodes, so coverage here is a sanity check on a positive-control window, not a generalisation estimate",
+  "no tuning of any kind was performed and no threshold was changed",
+  "the 97 unmatched alerts are reported as an observation, not scored as false positives"
+ ]
+}
