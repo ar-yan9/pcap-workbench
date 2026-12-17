@@ -1,0 +1,75 @@
+{
+ "alerts": {
+  "total": 102,
+  "unmatched": 97,
+  "used": 5
+ },
+ "amendment": "A8 + A8.1",
+ "episodes": {
+  "matched": 5,
+  "recall": 0.8333,
+  "total": 6,
+  "unmatched": [
+   {
+    "end": "16:06:00",
+    "ports": 1,
+    "start": "16:05:00"
+   }
+  ]
+ },
+ "inputs": {
+  "alerts": "scan-window run, 102 alerts, frozen detector W=300 T=5",
+  "labels": "traffic_labels Friday-WorkingHours-Afternoon-PortScan (286467 rows, 158930 PortScan)"
+ },
+ "matched_pairs": [
+  {
+   "alert": 39,
+   "alert_time": "16:55:36",
+   "end": "17:00:00",
+   "episode": 1,
+   "ports": 5,
+   "start": "16:52:00"
+  },
+  {
+   "alert": 52,
+   "alert_time": "17:14:03",
+   "end": "17:16:00",
+   "episode": 2,
+   "ports": 5,
+   "start": "17:14:00"
+  },
+  {
+   "alert": 81,
+   "alert_time": "17:51:45",
+   "end": "17:56:00",
+   "episode": 3,
+   "ports": 998,
+   "start": "17:51:00"
+  },
+  {
+   "alert": 92,
+   "alert_time": "18:08:01",
+   "end": "18:13:00",
+   "episode": 4,
+   "ports": 1000,
+   "start": "18:03:00"
+  },
+  {
+   "alert": 97,
+   "alert_time": "18:22:02",
+   "end": "18:23:00",
+   "episode": 5,
+   "ports": 999,
+   "start": "18:21:00"
+  }
+ ],
+ "purpose": "replace the provisional same-scanner-plus-60s coverage rule with a target-aware one-to-one matcher before any public-data number reaches the paper",
+ "reading": "the stricter rule gives the same five of six as the provisional rule, so the coverage number did not have to be revised down. The single miss is the 16:05-16:06 episode with one distinct destination port, below the frozen threshold of five; that is correct behaviour for this configuration and is reported as a miss rather than excused.",
+ "rule": "target-aware, one-to-one, earliest compatible alert per episode; scanner must be 172.16.0.1",
+ "run_date_utc": "2026-12-17T03:54:33Z",
+ "what_this_is_not": [
+  "not an accuracy number: the window contains the labelled episodes by construction",
+  "no tuning and no threshold change",
+  "the 97 unmatched alerts are reported as an observation, not scored as false positives"
+ ]
+}
