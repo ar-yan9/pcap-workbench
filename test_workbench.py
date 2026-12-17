@@ -169,7 +169,9 @@ class CaptureTests(unittest.TestCase):
         for kwargs in ({'window':0},{'ports':1},{'max_packets':0},{'max_bytes':1}):
             with self.assertRaises(ValueError): self.run_report(**kwargs)
     def test_skip_malformed_and_unsupported(self):
-        self.write([b'x',b'\0'*14,demo.frame(1,b'\0'*8)])
+        # protocol 47 (GRE) is a real transport this workbench does not decode;
+        # ICMP used to stand here, and ICMP is counted now
+        self.write([b'x',b'\0'*14,demo.frame(47,b'\0'*8)])
         r=self.run_report()
         self.assertEqual(r['stats']['decoded_packets'],0)
         self.assertEqual(sum(r['stats']['skipped_by_reason'].values()),3)
@@ -423,3 +425,65 @@ class PcapngTests(unittest.TestCase):
 
 
 if __name__=='__main__':unittest.main()
+
+
+def icmp4_frame(icmp_type=8, payload=b'\x00'*8):
+    body = struct.pack('!BBHHH', icmp_type, 0, 0, 1, 1) + payload
+    return demo.frame(1, body, dst='203.0.113.9')
+
+
+def icmp6_frame(icmp_type=128):
+    body = struct.pack('!BBHHH', icmp_type, 0, 0, 1, 1) + b'\x00'*8
+    return ipv6_frame(58, body)
+
+
+class IcmpTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path=Path(self.temp.name)/'icmp.pcap'
+    def write(self,frames,**kw):
+        self.path.write_bytes(demo.capture(frames,**kw))
+    def run_report(self,**kw):
+        return wb.investigate(self.path,**kw)
+
+    def test_icmp_is_counted_not_hidden(self):
+        self.write([icmp4_frame(8), icmp4_frame(0), demo.tcp_frame(443)])
+        r = self.run_report()
+        self.assertEqual(r['stats']['decoded_packets'], 3)
+        self.assertEqual(r['stats']['protocol_packets'], {'ICMP': 2, 'TCP': 1})
+        self.assertEqual(r['stats']['icmp_types'], {'echo-request': 1, 'echo-reply': 1})
+        self.assertEqual(r['stats']['total_directional_flows'], 1)
+        self.assertEqual(r['stats']['conversations'], 1)
+        self.assertEqual(r['stats']['skipped_by_reason'], {})
+
+    def test_icmp_unreachable_is_named(self):
+        self.write([icmp4_frame(3)])
+        r = self.run_report()
+        self.assertEqual(r['stats']['icmp_types'], {'destination-unreachable': 1})
+        self.assertEqual(r['stats']['protocol_packets'], {'ICMP': 1})
+
+    def test_icmp_unknown_type_is_other(self):
+        self.write([icmp4_frame(42)])
+        self.assertEqual(self.run_report()['stats']['icmp_types'], {'other': 1})
+
+    def test_icmpv6_is_counted(self):
+        self.write([icmp6_frame(128), icmp6_frame(1)])
+        r = self.run_report()
+        self.assertEqual(r['stats']['protocol_packets'], {'ICMPv6': 2})
+        self.assertEqual(r['stats']['icmp_types'], {'echo-request': 1, 'destination-unreachable': 1})
+
+    def test_short_icmp_is_malformed(self):
+        body = struct.pack('!BBH', 8, 0, 0)
+        self.write([demo.frame(1, body)])
+        r = self.run_report()
+        self.assertEqual(r['stats']['decoded_packets'], 0)
+        self.assertEqual(r['stats']['skipped_by_reason'], {'malformed-icmp': 1})
+
+    def test_icmp_scan_replies_do_not_make_a_flow(self):
+        self.write([icmp4_frame(3) for _ in range(10)])
+        r = self.run_report()
+        self.assertEqual(r['stats']['protocol_packets'], {'ICMP': 10})
+        self.assertEqual(r['stats']['total_directional_flows'], 0)
+        self.assertEqual(r['stats']['conversations'], 0)
+        self.assertEqual(r['alerts'], [])
