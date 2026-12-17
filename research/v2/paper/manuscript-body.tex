@@ -47,8 +47,10 @@ Snort 3 at their shipped defaults match none, for a reason I document rather
 than exploit; when each is re-addressed or tuned to a comparable threshold they
 reach 65 and 100 of 160. I also report decision delay, the cost of running the
 detector at four input sizes, the sensitivity of the operating point, and an
-ablation of the two rules above. All traces are synthetic and the results say
-nothing about real network traffic.
+ablation of the two rules above. The main results are on synthetic traces from
+a frozen generator; a bounded check on CIC-IDS2017 covers five of six labelled
+scan episodes and exposes a benign-fan-out blind spot in that generator, which
+the synthetic corpus could not have shown.
 \end{abstract}
 
 \section{Introduction}
@@ -110,8 +112,9 @@ gain a scale this offline detector does not attempt.
 The usual public benchmark for scan detection is CIC-IDS2017 \cite{cicids}.
 Two audits of that dataset and its successor document labelling errors and
 capture artefacts that make it a poor scoring target for a detector of this
-kind \cite{engelen,liu}. I cite them because the absence of public-data results
-in this paper is a choice I want visible, not a gap the reader has to find.
+kind \cite{engelen,liu}. I cite them because Section~\ref{sec:public} reports an
+attempt to use that data, and those two audits are the reason the attempt is
+scoped the way it is.
 
 \section{Detector}
 
@@ -396,10 +399,60 @@ that goes quiet for longer than the window and comes back is never flagged
 again in the same trace. Campaign-level recall alone cannot justify this rule,
 which is the reason both levels are reported.
 
+\subsection{Public data: what it took, and what it showed}
+\label{sec:public}
+
+I tried CIC-IDS2017 \cite{cicids} after the synthetic work was finished, and
+most of the effort went into making the data usable rather than scoring it. The
+dataset's own links no longer serve files, so the capture came from a public
+mirror; the source was streamed and hashed as it went, so the record covers the
+input and not only my extract. The Friday capture is pcapng, not the classic
+pcap the reader accepts, so it is converted block by block during the stream.
+It is also not monotonic: the first hundred thousand packets carry thirty-five
+timestamp inversions, the largest 13~ms, so packets are buffered and sorted on
+timestamp and original index before the reader sees them. Both steps belong in
+the method, because without them the input I scored is not reproducible.
+
+Two address facts decide how the labels can be used. The labelled scanner is
+172.16.0.1, the NAT-internal side of the documented path from the external
+attacker; keying on the external address finds no label rows at all. And the
+capture clock and the label clock agree, which I established by matching label
+bursts at 18:08 and 18:22 to packet bursts in those minutes. My first declared
+window was wrong, because I had read the dataset page's local times as capture
+clock. The correction is recorded in the protocol before any detector ran, and
+the window used here, 15:55 to 18:33, was derived from the label file alone.
+
+In that window the frozen detector, unchanged at $W=300$~s and $T=5$, raised
+102 alerts over 2.12 million packets. The labels yield six scan episodes under
+the gap rule the protocol already uses. The detector covers five of them, 5 of
+6, under a target-aware one-to-one match: the alert must come from the labelled
+scanner, fall inside the episode or within 60~s after it, and carry a
+destination address or port the episode actually touched. The miss is the
+16:05 episode, which scans a single port. That is consistent with the design,
+since a one-port episode sits below a five-port threshold, but it is still a
+miss and it is reported as one.
+
+The other 97 alerts are the more useful number. Over the same 2.6 hours they
+come from ten ordinary internal addresses, and they are unmatched by the scan
+labels, which is not the same as being wrong. The benign window makes the
+pattern concrete: twenty minutes of ordinary working traffic, 16:00 to 16:20,
+produced 13 alerts. All thirteen are SYN alerts, twelve of them horizontal,
+meaning one client touching many destinations on one port. That is a normal
+client population, and my generator does not model it: it produces sessions,
+retries, administrative scans and NAT sharing, but not a client that fans out.
+So the synthetic benign burden was not wrong for the traffic it modelled; it
+modelled the wrong traffic. Thirteen alerts is one slice of one busy morning
+and I do not turn it into a rate for a network, but the direction of the gap is
+real, and it is the most useful thing the public data told me.
+
 \section{Limitations}
-Everything here is synthetic. The corpus comes from a generator I wrote and
+The main results are synthetic. The corpus comes from a generator I wrote and
 froze, so the detector's 0.97 measures agreement with my own traffic model, not
-with a network. The generator's families are also the families the detector
+with a network. The public-data check in Section~\ref{sec:public} is bounded on
+purpose: one capture day, one declared window chosen to contain the labelled
+episodes, one twenty-minute benign slice, and a mirror rather than the
+publishers' own links. It is a check that the detector meets real traffic at
+all, not an estimate of how it would do on a network. The generator's families are also the families the detector
 was designed for; a scan technique outside the five flag patterns is invisible
 to it, and the three stress families in the corpus, slow SYN, distributed SYN
 and UDP, produce no detections at all and are reported as out-of-scope rather
@@ -428,8 +481,9 @@ visible, which is what I wanted from a detector I have to explain.
 
 The code, the frozen generator, every raw record cited here and the
 reproduction scripts are in the public repository. A synthetic 0.97 is not
-evidence about a live network, and the next honest step is a capture I do not
-control.
+evidence about a live network. The public-data check narrows that gap by
+showing where the detector meets real traffic and where my traffic model was
+too kind, and the next step is a capture I do not control at all.
 
 \begin{thebibliography}{11}
 \sloppy
