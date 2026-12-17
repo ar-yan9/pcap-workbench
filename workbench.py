@@ -276,6 +276,18 @@ def dns_questions(data, max_questions=64):
 
 
 
+ICMP_TYPES = {
+    1: {0: 'echo-reply', 3: 'destination-unreachable', 8: 'echo-request', 11: 'time-exceeded'},
+    58: {1: 'destination-unreachable', 2: 'packet-too-big', 3: 'time-exceeded',
+         128: 'echo-request', 129: 'echo-reply'},
+}
+
+
+def icmp_type_name(protocol, icmp_type):
+    """The message name for an ICMP type, or 'other' for the ones not listed."""
+    return ICMP_TYPES[protocol].get(icmp_type, 'other')
+
+
 def decode_packet(packet):
     data = packet['data']
     if len(data) < 14:
@@ -314,12 +326,22 @@ def decode_packet(packet):
         protocol = ip[6]
         if protocol == 44:
             return None, 'fragmented-ipv6'
-        if protocol not in (6, 17):
+        if protocol not in (6, 17, 58):
             return None, 'unsupported-ipv6-next-header'
         src, dst = ip[8:24], ip[24:40]
         payload = ip[40:total]
     else:
         return None, 'unsupported-network-type'
+    if protocol in (1, 58):
+        # ICMP has no ports, so it makes no flow, but it is evidence: a scan is
+        # often answered by unreachable or time-exceeded replies, and dropping
+        # these into "unsupported-transport" hid that completely.
+        if len(payload) < 8:
+            return None, 'malformed-icmp'
+        return {'number': packet['number'], 'time_ns': packet['time_ns'],
+                'src': str(ipaddress.ip_address(src)), 'dst': str(ipaddress.ip_address(dst)),
+                'bytes': total, 'protocol': 'ICMP' if protocol == 1 else 'ICMPv6',
+                'icmp_type': icmp_type_name(protocol, payload[0])}, None
     event = {'number': packet['number'], 'time_ns': packet['time_ns'],
              'src': str(ipaddress.ip_address(src)), 'dst': str(ipaddress.ip_address(dst)),
              'bytes': total, 'protocol': 'TCP' if protocol == 6 else 'UDP' if protocol == 17 else str(protocol)}
@@ -355,7 +377,7 @@ def investigate(path, window=60, ports=10, max_packets=100000, max_bytes=64*1024
     if window <= 0 or ports < 2 or max_packets <= 0 or max_bytes < 24:
         raise ValueError('Invalid analysis limits')
     packets, notices, capture_format = read_capture(path, max_packets, max_bytes)
-    skipped, protocols = Counter(), Counter()
+    skipped, protocols, icmp_types = Counter(), Counter(), Counter()
     events = []
     for packet in packets:
         event, reason = decode_packet(packet)
@@ -364,6 +386,8 @@ def investigate(path, window=60, ports=10, max_packets=100000, max_bytes=64*1024
         else:
             events.append(event)
             protocols[event['protocol']] += 1
+            if 'icmp_type' in event:
+                icmp_types[event['icmp_type']] += 1
     key = secrets.token_bytes(32)
     def pseudonym(kind, value):
         raw = value if isinstance(value, bytes) else value.encode()
@@ -371,6 +395,8 @@ def investigate(path, window=60, ports=10, max_packets=100000, max_bytes=64*1024
     flows, queries = {}, Counter()
     queues, emitted, alerts = defaultdict(deque), set(), []
     for event in sorted(events, key=lambda e:(e['time_ns'], e['number'])):
+        if 'sport' not in event:
+            continue  # ICMP has no ports, so it belongs in the counts but in no flow
         identity = (event['src'],event['dst'],event['sport'],event['dport'],event['protocol'])
         if identity not in flows:
             flows[identity] = {'packets':0, 'ip_bytes':0, 'first':event['time_ns'], 'last':event['time_ns']}
@@ -431,7 +457,8 @@ def investigate(path, window=60, ports=10, max_packets=100000, max_bytes=64*1024
     dns_rows=[{'name':pseudonym('dns',name),'query_type':qt,'queries':count}
               for (name,qt),count in queries.most_common(20)]
     return {'stats':{'capture_records':len(packets),'capture_format':capture_format,'decoded_packets':len(events),
-                     'protocol_packets':dict(protocols), 'skipped_by_reason':dict(skipped),
+                     'protocol_packets':dict(protocols), 'icmp_types':dict(icmp_types),
+                     'skipped_by_reason':dict(skipped),
                      'total_directional_flows':len(flows),'conversations':len(convs),
                      'one_way_conversations':one_way,'dns_questions':sum(queries.values()),
                      'snaplen_truncated_records':sum(p['captured']<p['original'] for p in packets)},
