@@ -497,3 +497,27 @@ applies; the slice itself stays out of the repository, and only derived counts
 and hashes are committed. If F1, F2 or F3 fails, the paper gains a Limitations
 sentence saying what was tried and why it did not work, and that is the
 outcome, not a failure to be worked around.
+
+## Amendment A8.1: declared window corrected, 17 December 2026
+
+A8 declared the public-data window as 13:40--15:45 in capture clock, taken from
+the dataset page's narrative times (13:55--15:29) on the assumption that the
+page's clock was local and the capture's was UTC. The offset gate has now
+shown that assumption wrong: capture and label timestamps are on the same
+clock, and the labelled PortScan block sits at 16:05--18:23, with the packet
+bursts from the scanner at 17:51--18:23. The A8 window therefore contained
+almost no labelled scan traffic, which is a declaration error and not a
+property of the data.
+
+Corrected declaration, fixed before any detector run on this data. The window
+is derived from the label file alone: the minimum and maximum PortScan flow
+timestamps, extended by ten minutes on each side. The benign window is the
+first twenty minutes of the labelled benign range in the same file, extended
+by no margin. No packet-level information and no detector output is used to
+choose either window, and neither window is changed after a run.
+
+This amendment changes the window only. Every other A8 rule stands: the frozen
+detector and its operating point, no tuning on CIC labels, episodes derived on
+the labelled scanner address rather than the external attacker address, and
+the source capture hashed while it streams so provenance covers the input and
+not only the extract.
