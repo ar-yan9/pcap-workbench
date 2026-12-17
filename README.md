@@ -33,6 +33,11 @@ Exit codes: **0** = no heuristic alerts in the decoded scope; **1** = review ale
 - All questions in each DNS query message to UDP destination port 53, including compression-pointer names decoded with loop and hop caps; top 20 query-name/type counts. Names are pseudonymized, not printed.
 - Inclusive sliding-window TCP SYN-without-ACK rule: at least 10 distinct destination ports from one source to one target within 60 seconds, by default. Retransmissions to the same port do not increase the distinct-port count.
 - JSON/text reports, parser bounds, packet-number evidence and generic error messages.
+- ICMPv4 and ICMPv6 counted as their own protocols with message-type counts
+  (echo request/reply, destination unreachable, time exceeded, packet too big,
+  other). They make no flow because they have no ports, but a scan answered by
+  unreachable replies is now visible instead of being folded into
+  "unsupported-transport".
 - Bidirectional conversation summaries that pair reversed five-tuples: per-conversation packet/byte counts per direction, initiator side and one-way (unanswered) flags.
 
 ```bat
@@ -45,7 +50,8 @@ The first two commands produce no scan alert for the demo. This is a threshold d
 
 ## Coverage and honest limits
 
-Linux cooked capture, raw-IP link types, ARP, IPv4/IPv6 fragments, IPv6 extension headers and jumbo payloads, TCP stream reassembly, TCP DNS, encrypted-DNS interpretation, extended-label (0x40/0x80) DNS names and HTTP/TLS parsing are unsupported. DNS messages declaring more than 64 questions have the rest ignored; questions that stop parsing mid-message still count the ones decoded. PCAPNG support is limited to major version 1, Ethernet link type 1 and micro/nanosecond timestamp resolution; interfaces with other link types or timestamp bases have their packets skipped with notices. A later section declaring another major version, or anything past 4096 sections, stops the read with a notice while keeping the packets decoded so far. Unsupported/malformed packets are counted by reason. Checksums are not validated. TCP flags describe observed packets, not successful connections. A source/target pair is alerted once per report; separate later bursts are not separate alerts.
+Linux cooked capture, raw-IP link types, ARP, IPv4/IPv6 fragments, IPv6 extension headers and jumbo payloads, TCP stream reassembly, TCP DNS, encrypted-DNS interpretation, extended-label (0x40/0x80) DNS names and HTTP/TLS parsing are unsupported. DNS messages declaring more than 64 questions have the rest ignored; questions that stop parsing mid-message still count the ones decoded. PCAPNG support is limited to major version 1, Ethernet link type 1 and micro/nanosecond timestamp resolution; interfaces with other link types or timestamp bases have their packets skipped with notices. A later section declaring another major version, or anything past 4096 sections, stops the read with a notice while keeping the packets decoded so far. Unsupported/malformed packets are counted by reason. ICMP is counted by type name only: codes, payload bytes and quoted inner packets
+are not exported, and ICMP never contributes a flow or a conversation. Checksums are not validated. TCP flags describe observed packets, not successful connections. A source/target pair is alerted once per report; separate later bursts are not separate alerts.
 
 Snap-length truncation counts are visible. Packets too short for their advertised IPv4/IPv6 size are skipped; malformed record framing stops analysis with a notice. Default input bounds are 100,000 records and 64 MiB of consumed record data including headers. Declared snap length is capped at 16 MiB. Valid records/events are held in memory for sorting, so this is not a large-capture streaming engine. Top-20 displays do not show every flow/query, though total counts are reported.
 
@@ -55,7 +61,7 @@ Only analyze captures you own, are authorized to inspect, or that were intention
 
 ## Tests and next milestones
 
-58 synthetic tests cover all four classic file magic variants, PCAPNG endian/timestamp variants, multi-section captures (byte-order changes, per-section interface tables, malformed or unsupported later sections) and block handling, VLANs, IPv4/IPv6, IPv6 extension/fragment skips, malformed framing/transport headers, DNS bounds, compression pointers/loops/hop caps, multi-question messages, resource limits, redaction, port thresholds, inclusive windows, repeated ports, SYN/ACK exclusion, conversation pairing, one-way detection, initiator sides, exit states and overwrite protection. CI runs on Windows 2022 and Ubuntu 24.04 with Python 3.10-3.13.
+64 synthetic tests cover all four classic file magic variants, PCAPNG endian/timestamp variants, multi-section captures (byte-order changes, per-section interface tables, malformed or unsupported later sections) and block handling, VLANs, IPv4/IPv6, IPv6 extension/fragment skips, malformed framing/transport headers, DNS bounds, compression pointers/loops/hop caps, multi-question messages, resource limits, redaction, port thresholds, inclusive windows, repeated ports, SYN/ACK exclusion, ICMPv4/ICMPv6 type counts and malformed ICMP, conversation pairing, one-way detection, initiator sides, exit states and overwrite protection. CI runs on Windows 2022 and Ubuntu 24.04 with Python 3.10-3.13.
 
 Next real work: Zeek-log import; a local investigation UI and timeline; benchmarks against known safe capture fixtures. These are roadmap items, not delivered features. Learn the binary parser, five-tuple grouping and window rule before claiming interview ownership or production deployment.
 
