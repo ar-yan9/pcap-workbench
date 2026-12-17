@@ -1,0 +1,62 @@
+{
+ "amendment": "A8 (protocol.md, frozen 17 December 2026 before any byte was fetched)",
+ "capture": {
+  "duration_hours": 8.05,
+  "first_packet_utc": "2017-07-07T11:59:39.599128Z",
+  "last_packet_utc": "2017-07-07T20:02:41.169108Z",
+  "packets": 9997874,
+  "timestamp_inversions": "present, largest backstep 13 ms measured on the first 114401 packets; a reorder buffer is required before the frozen reader accepts the stream"
+ },
+ "clock_offset_gate": {
+  "conclusion": "capture timestamps and label timestamps are on the same clock (UTC); no shift is applied",
+  "evidence": [
+   "label file PortScan bursts at 18:08-18:10 and 18:22-18:23 coincide with packet bursts from the NAT-internal address at exactly those minutes (10392/8383/4174 and 10389/8383 packets)",
+   "the dataset page documents the firewall-on scans at 13:55-14:24 local time, which at UTC-4 is 17:55-18:24 UTC, and the capture shows its large burst at 17:51-17:55 plus 18:08-18:23",
+   "the label file spans 16:00:00-18:29:00 and sits entirely inside the capture span 11:59:39-20:02:41"
+  ],
+  "status": "resolved, offset is zero"
+ },
+ "label_topology": {
+  "benign_flows": 127537,
+  "capture_distinct_destination_ports_from_scanner": 999,
+  "external_attacker_address_in_capture": "205.174.165.73",
+  "labelled_minutes": 27,
+  "labelled_scanner_address": "172.16.0.1",
+  "labelled_time_range": "2017-07-07 16:05:00 to 18:23:00",
+  "nat_note": "the dataset page documents the path attacker -> firewall 205.174.165.80 -> 172.16.0.1; the labels carry the NAT-internal address while the capture carries both, so episodes must be derived on the internal address (or by time and direction) and never by matching the external attacker address to label rows",
+  "portscan_destination_ips": 1,
+  "portscan_destination_ports": 1000,
+  "portscan_flows": 158930,
+  "portscan_source_ports": 14142
+ },
+ "next_if_pursued": "derive PortScan episodes from the labelled flows on the NAT-internal address, cut the declared window from the stream with the reorder buffer, run the frozen detector, and report coverage and benign behaviour with the audit trail",
+ "packet_extracts": {
+  "attacker_external": {
+   "bytes": 6676028,
+   "first": "13:04:13",
+   "last": "20:01:21",
+   "packets": 18168
+  },
+  "scanner_internal": {
+   "first": "14:47:47",
+   "last": "20:01:24",
+   "packets": 1605258
+  }
+ },
+ "purpose": "clock-offset gate and label topology for CIC-IDS2017; no scoring, no tuning, no accuracy number",
+ "run_date_utc": "2026-12-17T03:44:38Z",
+ "source": {
+  "bytes": 8839309056,
+  "container": "pcapng; converted block-by-block to classic pcap during the stream",
+  "file": "pcap/Friday-WorkingHours.pcap",
+  "mirror": "https://huggingface.co/datasets/bvsam/cic-ids-2017",
+  "sha256_note": "hash of the derived attacker-address extract, not of the 8.8 GB source; the source was streamed and not stored",
+  "sha256_of_what_was_read": "4f59f2a76126162241e1d322d254d91effab1314b42e167f14c5d5bff18f4cf1"
+ },
+ "what_was_not_done": [
+  "no detector was run on any CIC traffic",
+  "no episode intervals were derived or committed",
+  "no tuning of any kind",
+  "the 8.8 GB source capture was streamed and discarded, never stored"
+ ]
+}
