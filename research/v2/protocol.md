@@ -447,3 +447,53 @@ Scope limits declared here. Development split only; no held-out seed is
 generated, read or scored. The numbers describe the development corpus and do
 not become a held-out claim. The frozen detector, the frozen revision-3 ZIP,
 tag v1.1.0 and every A4/A5/A6 result are untouched.
+
+## Amendment A8: public-data feasibility, 17 December 2026
+
+Why this exists. Every result in this work so far comes from a generator I
+wrote and froze, so the headline number measures agreement with my own traffic
+model. That is the first objection a reviewer will raise and no further
+synthetic work can answer it. The protocol's public-validation paragraph
+already names the route: the original CIC-IDS2017 PCAPs plus their labels, a
+predeclared Friday PortScan slice and Monday benign slice, at least 300 s of
+warm-up, and a provenance, timezone and label audit before any scoring.
+
+This amendment is a feasibility gate, not a results amendment. It is frozen
+before any byte of the dataset is fetched, and its outcome may legitimately be
+"not tractable". Three questions must be answered, in this order, and the
+first "no" ends the work:
+
+  F1. Can the two slices be obtained and stored inside this environment?
+      The published day captures are large (the Friday capture is quoted at
+      8.3 GB by the dataset's own page, the Monday capture at 11.0 GB) and the
+      frozen reader loads a capture into memory in one piece, so a whole day
+      cannot be read here even if it could be stored. The only admissible
+      route is a streaming extraction: read the capture sequentially from the
+      network, keep only the records inside the declared time window, discard
+      the rest, and never hold more than one record plus the output slice.
+  F2. Is label-to-episode mapping tractable? The published labels are per-flow
+      CSV rows with timestamps and endpoints, not per-campaign intervals. A
+      campaign-level score needs scan episodes with a source, a target set and
+      a time interval. If that cannot be derived defensibly from the labelled
+      flows, the answer is no.
+  F3. Does the provenance audit produce something the paper can cite? Source
+      URL, retrieval time, byte size, SHA-256 of what was actually read, and a
+      statement of what was excluded and why.
+
+Declared window and slice, fixed now. The dataset's own page documents the
+Friday port scans at 13:55--14:24 with the firewall rule on and 14:51--15:29
+with it off, from attacker 205.174.165.73 against 205.174.165.68. The declared
+window is 13:40:00 to 15:45:00 on Friday 7 July 2017, which brackets both
+blocks with margin for warm-up. Monday is the benign day and only a bounded
+prefix of it is needed; the declared benign slice is 09:00:00 to 09:20:00.
+Timestamps in the captures are the capture host's local time and the labelled
+CSVs use the same clock; any offset is established by matching flow start
+times against packet times, and if that match fails, F2 is answered no.
+
+Rules that do not move. Nothing is tuned on CIC labels. The frozen detector,
+its operating point and every existing result are untouched. The slice is
+public data, not a capture of the user's, so no capture-publication limit
+applies; the slice itself stays out of the repository, and only derived counts
+and hashes are committed. If F1, F2 or F3 fails, the paper gains a Limitations
+sentence saying what was tried and why it did not work, and that is the
+outcome, not a failure to be worked around.
