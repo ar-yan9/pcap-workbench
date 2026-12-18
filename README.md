@@ -48,6 +48,34 @@ py -3.11 workbench.py "C:\captures\authorized.pcap" --max-packets 100000 --max-b
 
 The first two commands produce no scan alert for the demo. This is a threshold demonstration, not an accuracy benchmark. Reports print per-run keyed HMAC labels instead of raw IPs and DNS names. Labels correlate within a report and change across runs. No payload bytes or MAC addresses are exported. Ports, counts, timestamps and evidence numbers can still be sensitive: **pseudonymization is not anonymization**. Keep real captures and reports private.
 
+## Zeek conn.log import
+
+`zeek_conn.py` reads a Zeek `conn.log` into the same directional-flow shape the
+capture path builds, so a log and a capture can be looked at the same way:
+
+```python
+import zeek_conn
+flows, skipped = zeek_conn.conn_flows(open('conn.log').read())
+zeek_conn.summary(open('conn.log').read())
+```
+
+- Columns are read from the `#fields` header, never assumed by position, so a
+  Zeek version or site config that orders them differently still reads
+  correctly; the `#separator` line is honoured
+- `-` (Zeek's unset value) becomes 0 rather than an error, and a row whose
+  column count does not match the header is skipped and counted, never
+  half-read
+- One connection is two directional flows, and a connection nobody answered
+  keeps its empty direction, because that is the interesting case
+- `summary()` returns counts only - connections, protocols, packets, bytes,
+  unparsed lines - with no addresses or ports, so it can be shared when the
+  flows themselves cannot
+
+It is a library entry point for now, not yet a `workbench.py` subcommand, and it
+does not read `conn.log` variants that rename the columns. Reading a Zeek log is
+not evidence that a capture was decoded: nothing here checksums, reassembles or
+resolves anything.
+
 ## Coverage and honest limits
 
 Linux cooked capture, raw-IP link types, ARP, IPv4/IPv6 fragments, IPv6 extension headers and jumbo payloads, TCP stream reassembly, TCP DNS, encrypted-DNS interpretation, extended-label (0x40/0x80) DNS names and HTTP/TLS parsing are unsupported. DNS messages declaring more than 64 questions have the rest ignored; questions that stop parsing mid-message still count the ones decoded. PCAPNG support is limited to major version 1, Ethernet link type 1 and micro/nanosecond timestamp resolution; interfaces with other link types or timestamp bases have their packets skipped with notices. A later section declaring another major version, or anything past 4096 sections, stops the read with a notice while keeping the packets decoded so far. Unsupported/malformed packets are counted by reason. ICMP is counted by type name only: codes, payload bytes and quoted inner packets
@@ -61,9 +89,9 @@ Only analyze captures you own, are authorized to inspect, or that were intention
 
 ## Tests and next milestones
 
-64 synthetic tests cover all four classic file magic variants, PCAPNG endian/timestamp variants, multi-section captures (byte-order changes, per-section interface tables, malformed or unsupported later sections) and block handling, VLANs, IPv4/IPv6, IPv6 extension/fragment skips, malformed framing/transport headers, DNS bounds, compression pointers/loops/hop caps, multi-question messages, resource limits, redaction, port thresholds, inclusive windows, repeated ports, SYN/ACK exclusion, ICMPv4/ICMPv6 type counts and malformed ICMP, conversation pairing, one-way detection, initiator sides, exit states and overwrite protection. CI runs on Windows 2022 and Ubuntu 24.04 with Python 3.10-3.13.
+73 synthetic tests cover all four classic file magic variants, PCAPNG endian/timestamp variants, multi-section captures (byte-order changes, per-section interface tables, malformed or unsupported later sections) and block handling, VLANs, IPv4/IPv6, IPv6 extension/fragment skips, malformed framing/transport headers, DNS bounds, compression pointers/loops/hop caps, multi-question messages, resource limits, redaction, port thresholds, inclusive windows, repeated ports, SYN/ACK exclusion, ICMPv4/ICMPv6 type counts and malformed ICMP, Zeek conn.log field-name reading, unset values and skipped rows, conversation pairing, one-way detection, initiator sides, exit states and overwrite protection. CI runs on Windows 2022 and Ubuntu 24.04 with Python 3.10-3.13.
 
-Next real work: Zeek-log import; a local investigation UI and timeline; benchmarks against known safe capture fixtures. These are roadmap items, not delivered features. Learn the binary parser, five-tuple grouping and window rule before claiming interview ownership or production deployment.
+Next real work: a local investigation UI and timeline; benchmarks against known safe capture fixtures. These are roadmap items, not delivered features. Learn the binary parser, five-tuple grouping and window rule before claiming interview ownership or production deployment.
 
 ## Reproducible port-scan study artifacts (revision 3)
 
