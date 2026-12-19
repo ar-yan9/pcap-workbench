@@ -547,3 +547,43 @@ class ZeekLogReportTests(unittest.TestCase):
             self.assertEqual(wb.main([]), 2)
             self.assertEqual(wb.main(['capture.pcap', '--zeek-conn', 'conn.log']), 2)
             self.assertEqual(wb.main(['--zeek-conn', str(self.path) + 'missing']), 2)
+
+
+class TcpFlagTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path=Path(self.temp.name)/'flags.pcap'
+    def write(self,frames,**kw):
+        self.path.write_bytes(demo.capture(frames,**kw))
+    def run_report(self,**kw):
+        return wb.investigate(self.path,**kw)
+
+    def test_flags_are_counted_per_packet(self):
+        self.write([demo.tcp_frame(443), demo.tcp_frame(443, 0x12),
+                    demo.tcp_frame(80, 0x04), demo.tcp_frame(80, 0x11)])
+        flags = self.run_report()['stats']['tcp_flags']
+        self.assertEqual(flags['syn'], 2)
+        self.assertEqual(flags['syn_ack'], 1)
+        self.assertEqual(flags['ack'], 2)
+        self.assertEqual(flags['rst'], 1)
+        self.assertEqual(flags['fin'], 1)
+        self.assertNotIn('psh', flags)
+
+    def test_a_reset_is_visible_next_to_a_fin(self):
+        self.write([demo.tcp_frame(22, 0x14), demo.tcp_frame(22, 0x11)])
+        flags = self.run_report()['stats']['tcp_flags']
+        self.assertEqual(flags['rst'], 1)
+        self.assertEqual(flags['fin'], 1)
+
+    def test_no_tcp_packets_means_no_flags(self):
+        self.write([demo.dns_frame()])
+        self.assertEqual(self.run_report()['stats']['tcp_flags'], {})
+
+    def test_text_report_prints_the_flag_line(self):
+        self.write([demo.tcp_frame(443), demo.tcp_frame(443, 0x12)])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            wb.print_report(self.run_report(), 'text')
+        text = out.getvalue()
+        self.assertIn('TCP flags: syn=2, syn_ack=1', text)
