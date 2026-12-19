@@ -12,6 +12,8 @@ import secrets
 import struct
 import sys
 
+import zeek_conn
+
 MAGIC = {b'\xd4\xc3\xb2\xa1': ('<', 1000000), b'\xa1\xb2\xc3\xd4': ('>', 1000000),
          b'\x4d\x3c\xb2\xa1': ('<', 1000000000), b'\xa1\xb2\x3c\x4d': ('>', 1000000000)}
 PCAPNG_MAGIC = b'\x0a\x0d\x0d\x0a'
@@ -373,6 +375,16 @@ def iso(time_ns):
     return datetime.fromtimestamp(time_ns/1000000000, timezone.utc).isoformat()
 
 
+def pseudonymizer():
+    """A per-report label maker: one address reads the same inside a report and
+    differently in the next, and no raw address is ever exported."""
+    key = secrets.token_bytes(32)
+    def pseudonym(kind, value):
+        raw = value if isinstance(value, bytes) else value.encode()
+        return kind+'-'+hmac.new(key, kind.encode()+b'\0'+raw, hashlib.sha256).hexdigest()[:16]
+    return pseudonym
+
+
 def investigate(path, window=60, ports=10, max_packets=100000, max_bytes=64*1024*1024):
     if window <= 0 or ports < 2 or max_packets <= 0 or max_bytes < 24:
         raise ValueError('Invalid analysis limits')
@@ -388,10 +400,7 @@ def investigate(path, window=60, ports=10, max_packets=100000, max_bytes=64*1024
             protocols[event['protocol']] += 1
             if 'icmp_type' in event:
                 icmp_types[event['icmp_type']] += 1
-    key = secrets.token_bytes(32)
-    def pseudonym(kind, value):
-        raw = value if isinstance(value, bytes) else value.encode()
-        return kind+'-'+hmac.new(key, kind.encode()+b'\0'+raw, hashlib.sha256).hexdigest()[:16]
+    pseudonym = pseudonymizer()
     flows, queries = {}, Counter()
     queues, emitted, alerts = defaultdict(deque), set(), []
     for event in sorted(events, key=lambda e:(e['time_ns'], e['number'])):
@@ -468,31 +477,91 @@ def investigate(path, window=60, ports=10, max_packets=100000, max_bytes=64*1024
             'scope':'Classic PCAP and PCAPNG Ethernet IPv4/IPv6 TCP/UDP only. Conversations pair reversed five-tuples only; no stream reassembly or payload export. Per-report pseudonyms. Heuristics, not confirmed attacks.'}
 
 
+ZEEK_SCOPE = ('Zeek conn.log only. Counts and pseudonymized directional flows; '
+              'no payload, no addresses, no capture decoding, and the scan rule '
+              'is not applied to logs yet.')
+
+
+def zeek_report(text, limit=20):
+    """A report built from a Zeek conn.log instead of a capture.
+
+    The keys are named for what they are rather than borrowed from the capture
+    report: a log gives connections, not decoded packets, and calling them
+    decoded would be a lie a reader could not check. Flows are pseudonymized
+    with the same per-report scheme, so a log report and a capture report can
+    both be shared without leaking addresses.
+    """
+    summary = zeek_conn.summary(text)
+    flows, skipped = zeek_conn.conn_flows(text)
+    pseudonym = pseudonymizer()
+    ranked = sorted(flows.items(), key=lambda kv: (-kv[1]['packets'], -kv[1]['ip_bytes']))[:limit]
+    top_flows = [{'source': pseudonym('ip', key[0]), 'target': pseudonym('ip', key[1]),
+                  'source_port': key[2], 'target_port': key[3], 'protocol': key[4],
+                  'packets': flow['packets'], 'ip_bytes': flow['ip_bytes'],
+                  'connections': flow['connections']}
+                 for key, flow in ranked]
+    return {
+        'stats': {'source': 'zeek-conn', 'connections': summary['connections'],
+                  'protocols': summary['protocols'], 'packets': summary['packets'],
+                  'ip_bytes': summary['ip_bytes'], 'directional_flows': len(flows),
+                  'unparsed_lines': summary['unparsed_lines']},
+        'top_flows': top_flows,
+        'alerts': [],
+        'notices': [],
+        'scope': ZEEK_SCOPE,
+    }
+
+
+def print_report(report, fmt):
+    if fmt == 'json':
+        print(json.dumps(report, indent=2))
+        return
+    stats = report['stats']
+    if stats.get('source') == 'zeek-conn':
+        print('Zeek conn.log: %d connection(s), %d directional flow(s), %d packet(s)'
+              % (stats['connections'], stats['directional_flows'], stats['packets']))
+    else:
+        print('PCAP Workbench: %d decoded packet(s), %d review alert(s)'
+              % (stats['decoded_packets'], len(report['alerts'])))
+        print('Conversations: %d (%d one-way)'
+              % (stats['conversations'], stats['one_way_conversations']))
+    print('Stats:', stats)
+    for alert in report['alerts']:
+        print('{rule} [{severity}] {source} -> {target}; ports={distinct_destination_ports}; packets={evidence_packets}'.format(**alert))
+    for notice in report['notices']:
+        print('NOTICE:', notice)
+    print(report['scope'])
+
+
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('capture')
+    parser.add_argument('capture', nargs='?')
+    parser.add_argument('--zeek-conn', metavar='PATH',
+                        help='read a Zeek conn.log instead of a capture')
     parser.add_argument('--window',type=int,default=60)
     parser.add_argument('--ports',type=int,default=10)
     parser.add_argument('--max-packets',type=int,default=100000)
     parser.add_argument('--max-bytes',type=int,default=64*1024*1024)
     parser.add_argument('--format',choices=['text','json'],default='text')
     args=parser.parse_args(argv)
+    if bool(args.capture) == bool(args.zeek_conn):
+        print('Error: give one capture file or --zeek-conn PATH',file=sys.stderr)
+        return 2
+    if args.zeek_conn:
+        try:
+            text=Path(args.zeek_conn).read_text(encoding='utf-8',errors='replace')
+        except OSError:
+            print('Error: input unavailable',file=sys.stderr)
+            return 2
+        report=zeek_report(text)
+        print_report(report,args.format)
+        return 2 if report['notices'] else (1 if report['alerts'] else 0)
     try:
         report=investigate(args.capture,args.window,args.ports,args.max_packets,args.max_bytes)
     except (OSError,ValueError,OverflowError):
         print('Error: input unavailable, unsupported PCAP header or invalid limits',file=sys.stderr)
         return 2
-    if args.format == 'json':
-        print(json.dumps(report,indent=2))
-    else:
-        print('PCAP Workbench: %d decoded packet(s), %d review alert(s)' % (report['stats']['decoded_packets'],len(report['alerts'])))
-        print('Conversations: %d (%d one-way)' % (report['stats']['conversations'],report['stats']['one_way_conversations']))
-        print('Stats:',report['stats'])
-        for alert in report['alerts']:
-            print('{rule} [{severity}] {source} -> {target}; ports={distinct_destination_ports}; packets={evidence_packets}'.format(**alert))
-        for notice in report['notices']:
-            print('NOTICE:',notice)
-        print(report['scope'])
+    print_report(report,args.format)
     return 2 if report['notices'] else (1 if report['alerts'] else 0)
 
 
