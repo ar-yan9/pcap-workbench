@@ -71,10 +71,21 @@ zeek_conn.summary(open('conn.log').read())
   unparsed lines - with no addresses or ports, so it can be shared when the
   flows themselves cannot
 
-It is a library entry point for now, not yet a `workbench.py` subcommand, and it
-does not read `conn.log` variants that rename the columns. Reading a Zeek log is
-not evidence that a capture was decoded: nothing here checksums, reassembles or
-resolves anything.
+It is both a library and a `workbench.py` subcommand:
+
+```bat
+py -3.11 workbench.py --zeek-conn conn.log
+py -3.11 workbench.py --zeek-conn conn.log --format json
+```
+
+A log report says `source: zeek-conn` and counts connections, packets and bytes;
+it deliberately does not reuse the capture report's "decoded packets" wording,
+because a log gives connections and calling them decoded would be a claim nobody
+could check. Addresses are pseudonymized with the same per-report scheme as the
+capture path. The port-scan rule is not applied to logs yet, so a log report
+never carries an alert, and it does not read `conn.log` variants that rename the
+columns. Reading a Zeek log is not evidence that a capture was decoded: nothing
+here checksums, reassembles or resolves anything.
 
 ## Coverage and honest limits
 
@@ -89,7 +100,7 @@ Only analyze captures you own, are authorized to inspect, or that were intention
 
 ## Tests and next milestones
 
-73 synthetic tests cover all four classic file magic variants, PCAPNG endian/timestamp variants, multi-section captures (byte-order changes, per-section interface tables, malformed or unsupported later sections) and block handling, VLANs, IPv4/IPv6, IPv6 extension/fragment skips, malformed framing/transport headers, DNS bounds, compression pointers/loops/hop caps, multi-question messages, resource limits, redaction, port thresholds, inclusive windows, repeated ports, SYN/ACK exclusion, ICMPv4/ICMPv6 type counts and malformed ICMP, Zeek conn.log field-name reading, unset values and skipped rows, conversation pairing, one-way detection, initiator sides, exit states and overwrite protection. CI runs on Windows 2022 and Ubuntu 24.04 with Python 3.10-3.13.
+77 synthetic tests cover all four classic file magic variants, PCAPNG endian/timestamp variants, multi-section captures (byte-order changes, per-section interface tables, malformed or unsupported later sections) and block handling, VLANs, IPv4/IPv6, IPv6 extension/fragment skips, malformed framing/transport headers, DNS bounds, compression pointers/loops/hop caps, multi-question messages, resource limits, redaction, port thresholds, inclusive windows, repeated ports, SYN/ACK exclusion, ICMPv4/ICMPv6 type counts and malformed ICMP, Zeek conn.log field-name reading, unset values, skipped rows and the --zeek-conn CLI path, conversation pairing, one-way detection, initiator sides, exit states and overwrite protection. CI runs on Windows 2022 and Ubuntu 24.04 with Python 3.10-3.13.
 
 Next real work: a local investigation UI and timeline; benchmarks against known safe capture fixtures. These are roadmap items, not delivered features. Learn the binary parser, five-tuple grouping and window rule before claiming interview ownership or production deployment.
 
