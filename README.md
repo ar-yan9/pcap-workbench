@@ -39,6 +39,10 @@ Exit codes: **0** = no heuristic alerts in the decoded scope; **1** = review ale
   unreachable replies is now visible instead of being folded into
   "unsupported-transport".
 - Bidirectional conversation summaries that pair reversed five-tuples: per-conversation packet/byte counts per direction, initiator side and one-way (unanswered) flags.
+- TCP flag counts per report: how many TCP packets carried SYN, SYN-ACK, FIN,
+  RST, PSH or URG, printed as their own line in the text report and kept under
+  `stats.tcp_flags` in JSON. A scan answered with resets or a teardown storm is
+  now visible in the report instead of only in flow counts.
 
 ```bat
 py -3.11 workbench.py demo.pcap --ports 15
