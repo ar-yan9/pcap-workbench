@@ -487,3 +487,63 @@ class IcmpTests(unittest.TestCase):
         self.assertEqual(r['stats']['total_directional_flows'], 0)
         self.assertEqual(r['stats']['conversations'], 0)
         self.assertEqual(r['alerts'], [])
+
+
+CONN_HEADER = '\t'.join(['#fields', 'ts', 'uid', 'id.orig_h', 'id.orig_p', 'id.resp_h',
+                         'id.resp_p', 'proto', 'orig_bytes', 'orig_pkts', 'resp_bytes', 'resp_pkts'])
+
+
+def conn_log(*rows):
+    lines = ['#separator \\x09', CONN_HEADER]
+    lines.extend(rows)
+    return '\n'.join(lines) + '\n'
+
+
+def conn_row(orig_h, orig_p, resp_h, resp_p, proto, ob, op, rb, rp, ts=1.0, uid='C1'):
+    return '\t'.join([str(ts), uid, orig_h, str(orig_p), resp_h, str(resp_p),
+                      proto, str(ob), str(op), str(rb), str(rp)])
+
+
+class ZeekLogReportTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path = Path(self.temp.name) / 'conn.log'
+
+    def write(self, text):
+        self.path.write_text(text, encoding='utf-8')
+
+    def test_report_counts_connections_and_packets(self):
+        text = conn_log(
+            conn_row('192.0.2.10', 50000, '198.51.100.20', 80, 'tcp', 100, 2, 900, 5),
+            conn_row('192.0.2.10', 50001, '198.51.100.53', 53, 'udp', 60, 1, 120, 1),
+        )
+        report = wb.zeek_report(text)
+        self.assertEqual(report['stats']['source'], 'zeek-conn')
+        self.assertEqual(report['stats']['connections'], 2)
+        self.assertEqual(report['stats']['directional_flows'], 4)
+        self.assertEqual(report['stats']['packets'], 9)
+        self.assertEqual(report['stats']['protocols'], {'TCP': 1, 'UDP': 1})
+        self.assertEqual(report['alerts'], [])
+
+    def test_report_pseudonymizes_every_address(self):
+        text = conn_log(conn_row('192.0.2.10', 50000, '198.51.100.20', 80, 'tcp', 100, 2, 900, 5))
+        blob = json.dumps(wb.zeek_report(text))
+        for private in ('192.0.2.10', '198.51.100.20'):
+            self.assertNotIn(private, blob)
+        first = wb.zeek_report(text)['top_flows'][0]['source']
+        second = wb.zeek_report(text)['top_flows'][0]['source']
+        self.assertNotEqual(first, second)
+
+    def test_cli_reads_a_log_and_exits_clean(self):
+        self.write(conn_log(conn_row('192.0.2.10', 50000, '198.51.100.20', 80, 'tcp', 100, 2, 900, 5)))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(wb.main(['--zeek-conn', str(self.path), '--format', 'json']), 0)
+        self.assertEqual(json.loads(out.getvalue())['stats']['connections'], 1)
+
+    def test_cli_needs_exactly_one_input(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(wb.main([]), 2)
+            self.assertEqual(wb.main(['capture.pcap', '--zeek-conn', 'conn.log']), 2)
+            self.assertEqual(wb.main(['--zeek-conn', str(self.path) + 'missing']), 2)
