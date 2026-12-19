@@ -354,7 +354,9 @@ def decode_packet(packet):
         if tcp_length < 20 or tcp_length > len(payload):
             return None, 'malformed-tcp'
         event.update(sport=struct.unpack('!H',payload[:2])[0], dport=struct.unpack('!H',payload[2:4])[0],
-                     syn=bool(payload[13] & 2), ack=bool(payload[13] & 16))
+                     syn=bool(payload[13] & 2), ack=bool(payload[13] & 16),
+                     fin=bool(payload[13] & 1), rst=bool(payload[13] & 4),
+                     psh=bool(payload[13] & 8), urg=bool(payload[13] & 32))
     elif protocol == 17:
         if len(payload) < 8:
             return None, 'malformed-udp'
@@ -389,7 +391,7 @@ def investigate(path, window=60, ports=10, max_packets=100000, max_bytes=64*1024
     if window <= 0 or ports < 2 or max_packets <= 0 or max_bytes < 24:
         raise ValueError('Invalid analysis limits')
     packets, notices, capture_format = read_capture(path, max_packets, max_bytes)
-    skipped, protocols, icmp_types = Counter(), Counter(), Counter()
+    skipped, protocols, icmp_types, tcp_flags = Counter(), Counter(), Counter(), Counter()
     events = []
     for packet in packets:
         event, reason = decode_packet(packet)
@@ -400,6 +402,14 @@ def investigate(path, window=60, ports=10, max_packets=100000, max_bytes=64*1024
             protocols[event['protocol']] += 1
             if 'icmp_type' in event:
                 icmp_types[event['icmp_type']] += 1
+            if event['protocol'] == 'TCP':
+                # Flags are counted, not inferred: a scan answered with resets
+                # and a scan answered by nothing look the same in flow counts.
+                for flag in ('syn', 'ack', 'fin', 'rst', 'psh', 'urg'):
+                    if event[flag]:
+                        tcp_flags[flag] += 1
+                if event['syn'] and event['ack']:
+                    tcp_flags['syn_ack'] += 1
     pseudonym = pseudonymizer()
     flows, queries = {}, Counter()
     queues, emitted, alerts = defaultdict(deque), set(), []
@@ -467,6 +477,7 @@ def investigate(path, window=60, ports=10, max_packets=100000, max_bytes=64*1024
               for (name,qt),count in queries.most_common(20)]
     return {'stats':{'capture_records':len(packets),'capture_format':capture_format,'decoded_packets':len(events),
                      'protocol_packets':dict(protocols), 'icmp_types':dict(icmp_types),
+                     'tcp_flags':dict(tcp_flags),
                      'skipped_by_reason':dict(skipped),
                      'total_directional_flows':len(flows),'conversations':len(convs),
                      'one_way_conversations':one_way,'dns_questions':sum(queries.values()),
@@ -525,6 +536,10 @@ def print_report(report, fmt):
               % (stats['decoded_packets'], len(report['alerts'])))
         print('Conversations: %d (%d one-way)'
               % (stats['conversations'], stats['one_way_conversations']))
+        flags = stats.get('tcp_flags') or {}
+        shown = [k for k in ('syn', 'syn_ack', 'fin', 'rst', 'psh', 'urg') if k in flags]
+        if shown:
+            print('TCP flags: ' + ', '.join('%s=%d' % (k, flags[k]) for k in shown))
     print('Stats:', stats)
     for alert in report['alerts']:
         print('{rule} [{severity}] {source} -> {target}; ports={distinct_destination_ports}; packets={evidence_packets}'.format(**alert))
