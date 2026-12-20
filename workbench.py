@@ -410,6 +410,15 @@ def investigate(path, window=60, ports=10, max_packets=100000, max_bytes=64*1024
                         tcp_flags[flag] += 1
                 if event['syn'] and event['ack']:
                     tcp_flags['syn_ack'] += 1
+    # How long the capture covers, and how fast it is: a 5-minute capture with
+    # 40 packets and a 5-second one with 40 packets are different investigations.
+    if events:
+        first_ns = min(event['time_ns'] for event in events)
+        last_ns = max(event['time_ns'] for event in events)
+        span_seconds = (last_ns - first_ns) / 1_000_000_000
+    else:
+        first_ns = last_ns = None
+        span_seconds = 0.0
     pseudonym = pseudonymizer()
     flows, queries = {}, Counter()
     queues, emitted, alerts = defaultdict(deque), set(), []
@@ -478,6 +487,11 @@ def investigate(path, window=60, ports=10, max_packets=100000, max_bytes=64*1024
     return {'stats':{'capture_records':len(packets),'capture_format':capture_format,'decoded_packets':len(events),
                      'protocol_packets':dict(protocols), 'icmp_types':dict(icmp_types),
                      'tcp_flags':dict(tcp_flags),
+                     'first_packet':iso(first_ns) if first_ns is not None else None,
+                     'last_packet':iso(last_ns) if last_ns is not None else None,
+                     'duration_seconds':round(span_seconds, 3),
+                     'packets_per_second':(round(len(events)/span_seconds, 2)
+                                           if span_seconds > 0 else None),
                      'skipped_by_reason':dict(skipped),
                      'total_directional_flows':len(flows),'conversations':len(convs),
                      'one_way_conversations':one_way,'dns_questions':sum(queries.values()),
@@ -536,6 +550,10 @@ def print_report(report, fmt):
               % (stats['decoded_packets'], len(report['alerts'])))
         print('Conversations: %d (%d one-way)'
               % (stats['conversations'], stats['one_way_conversations']))
+        if stats.get('first_packet'):
+            print('Capture span: %s to %s (%ss, %s packet/s)'
+                  % (stats['first_packet'], stats['last_packet'],
+                     stats['duration_seconds'], stats['packets_per_second']))
         flags = stats.get('tcp_flags') or {}
         shown = [k for k in ('syn', 'syn_ack', 'fin', 'rst', 'psh', 'urg') if k in flags]
         if shown:
