@@ -39,6 +39,9 @@ Exit codes: **0** = no heuristic alerts in the decoded scope; **1** = review ale
   unreachable replies is now visible instead of being folded into
   "unsupported-transport".
 - Bidirectional conversation summaries that pair reversed five-tuples: per-conversation packet/byte counts per direction, initiator side and one-way (unanswered) flags.
+- `--top N` (1-100, default 20) controls how many top flows, conversations and
+  DNS names a report lists, and the value it used is recorded under
+  `settings.top` so a trimmed report is not mistaken for a short capture.
 - Capture span in every report: first and last decoded packet time, the
   duration they cover and the packet rate, printed as their own line and kept
   under `stats.first_packet`, `stats.last_packet`, `stats.duration_seconds` and
