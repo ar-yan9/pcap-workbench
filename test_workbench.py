@@ -587,3 +587,41 @@ class TcpFlagTests(unittest.TestCase):
             wb.print_report(self.run_report(), 'text')
         text = out.getvalue()
         self.assertIn('TCP flags: syn=2, syn_ack=1', text)
+
+
+class CaptureSpanTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path=Path(self.temp.name)/'span.pcap'
+    def write(self,frames,**kw):
+        self.path.write_bytes(demo.capture(frames,**kw))
+    def run_report(self,**kw):
+        return wb.investigate(self.path,**kw)
+
+    def test_span_and_rate_come_from_packet_times(self):
+        self.write([demo.tcp_frame(443) for _ in range(4)])
+        stats = self.run_report()['stats']
+        self.assertEqual(stats['duration_seconds'], 3.0)
+        self.assertEqual(stats['packets_per_second'], 1.33)
+        self.assertTrue(stats['first_packet'] < stats['last_packet'])
+
+    def test_a_single_packet_has_no_rate(self):
+        self.write([demo.tcp_frame(443)])
+        stats = self.run_report()['stats']
+        self.assertEqual(stats['duration_seconds'], 0.0)
+        self.assertIsNone(stats['packets_per_second'])
+
+    def test_an_empty_capture_has_no_span(self):
+        self.write([])
+        stats = self.run_report()['stats']
+        self.assertIsNone(stats['first_packet'])
+        self.assertIsNone(stats['last_packet'])
+
+    def test_text_report_prints_the_span(self):
+        self.write([demo.tcp_frame(443) for _ in range(3)])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            wb.print_report(self.run_report(), 'text')
+        self.assertIn('Capture span:', out.getvalue())
+        self.assertIn('(2.0s, 1.5 packet/s)', out.getvalue())
