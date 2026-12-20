@@ -39,6 +39,11 @@ Exit codes: **0** = no heuristic alerts in the decoded scope; **1** = review ale
   unreachable replies is now visible instead of being folded into
   "unsupported-transport".
 - Bidirectional conversation summaries that pair reversed five-tuples: per-conversation packet/byte counts per direction, initiator side and one-way (unanswered) flags.
+- Capture span in every report: first and last decoded packet time, the
+  duration they cover and the packet rate, printed as their own line and kept
+  under `stats.first_packet`, `stats.last_packet`, `stats.duration_seconds` and
+  `stats.packets_per_second`. A five-minute capture with 40 packets and a
+  five-second one with 40 packets are different investigations.
 - TCP flag counts per report: how many TCP packets carried SYN, SYN-ACK, FIN,
   RST, PSH or URG, printed as their own line in the text report and kept under
   `stats.tcp_flags` in JSON. A scan answered with resets or a teardown storm is
