@@ -625,3 +625,41 @@ class CaptureSpanTests(unittest.TestCase):
             wb.print_report(self.run_report(), 'text')
         self.assertIn('Capture span:', out.getvalue())
         self.assertIn('(2.0s, 1.5 packet/s)', out.getvalue())
+
+
+class TopLimitTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path=Path(self.temp.name)/'top.pcap'
+    def write(self,frames,**kw):
+        self.path.write_bytes(demo.capture(frames,**kw))
+    def run_report(self,**kw):
+        return wb.investigate(self.path,**kw)
+
+    def test_top_limits_the_listed_flows(self):
+        self.write([demo.tcp_frame(port) for port in range(4000, 4006)])
+        report = self.run_report(top=2)
+        self.assertEqual(len(report['top_flows']), 2)
+        self.assertEqual(report['settings']['top'], 2)
+        self.assertEqual(len(self.run_report()['top_flows']), 6)
+
+    def test_top_limits_the_listed_conversations(self):
+        self.write([demo.tcp_frame(port) for port in range(4000, 4006)])
+        self.assertEqual(len(self.run_report(top=3)['conversations']), 3)
+
+    def test_top_outside_the_range_is_rejected(self):
+        self.write([demo.tcp_frame(443)])
+        with self.assertRaises(ValueError):
+            self.run_report(top=0)
+        with self.assertRaises(ValueError):
+            self.run_report(top=101)
+
+    def test_cli_passes_top_through(self):
+        self.write([demo.tcp_frame(port) for port in range(4000, 4006)])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = wb.main([str(self.path), '--top', '2', '--format', 'json'])
+        report = json.loads(out.getvalue())
+        self.assertEqual(len(report['top_flows']), 2)
+        self.assertEqual(code, 0)
