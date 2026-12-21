@@ -724,3 +724,23 @@ class TextConversationTests(unittest.TestCase):
     def test_no_conversations_means_no_heading(self):
         self.write([icmp4_frame(8)])
         self.assertNotIn('Top conversations:', self.text())
+
+
+class IcmpTextLineTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path=Path(self.temp.name)/'icmp.pcap'
+    def text(self,frames):
+        self.path.write_bytes(demo.capture(frames))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            wb.print_report(wb.investigate(self.path), 'text')
+        return out.getvalue()
+
+    def test_text_report_names_the_icmp_types(self):
+        text = self.text([icmp4_frame(8), icmp4_frame(8), icmp4_frame(3)])
+        self.assertIn('ICMP types: echo-request=2, destination-unreachable=1', text)
+
+    def test_no_icmp_means_no_line(self):
+        self.assertNotIn('ICMP types:', self.text([demo.tcp_frame(443)]))
