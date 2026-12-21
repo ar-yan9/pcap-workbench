@@ -563,6 +563,10 @@ def print_report(report, fmt):
         shown = [k for k in ('syn', 'syn_ack', 'fin', 'rst', 'psh', 'urg') if k in flags]
         if shown:
             print('TCP flags: ' + ', '.join('%s=%d' % (k, flags[k]) for k in shown))
+        icmp = stats.get('icmp_types') or {}
+        if icmp:
+            print('ICMP types: ' + ', '.join('%s=%d' % (k, icmp[k])
+                                             for k in sorted(icmp, key=lambda k: (-icmp[k], k))))
         conversations = report.get('conversations') or []
         if conversations:
             print('Top conversations:')
