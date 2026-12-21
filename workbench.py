@@ -563,6 +563,15 @@ def print_report(report, fmt):
         shown = [k for k in ('syn', 'syn_ack', 'fin', 'rst', 'psh', 'urg') if k in flags]
         if shown:
             print('TCP flags: ' + ', '.join('%s=%d' % (k, flags[k]) for k in shown))
+        conversations = report.get('conversations') or []
+        if conversations:
+            print('Top conversations:')
+            for conv in conversations[:5]:
+                one_way = '' if conv['answered'] else ' (one-way)'
+                print('  %s:%s <-> %s:%s %s packets=%d/%d bytes=%d/%d%s'
+                      % (conv['peer_a'], conv['port_a'], conv['peer_b'], conv['port_b'],
+                         conv['protocol'], conv['packets_a_to_b'], conv['packets_b_to_a'],
+                         conv['bytes_a_to_b'], conv['bytes_b_to_a'], one_way))
     print('Stats:', stats)
     for alert in report['alerts']:
         print('{rule} [{severity}] {source} -> {target}; ports={distinct_destination_ports}; packets={evidence_packets}'.format(**alert))
