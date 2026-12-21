@@ -387,7 +387,9 @@ def pseudonymizer():
     return pseudonym
 
 
-def investigate(path, window=60, ports=10, max_packets=100000, max_bytes=64*1024*1024, top=20):
+def investigate(path, window=60, ports=10, max_packets=100000, max_bytes=64*1024*1024, top=20, sort_by='bytes'):
+    if sort_by not in ('bytes', 'packets'):
+        raise ValueError('Invalid analysis limits')
     if window <= 0 or ports < 2 or max_packets <= 0 or max_bytes < 24 or top < 1 or top > 100:
         raise ValueError('Invalid analysis limits')
     packets, notices, capture_format = read_capture(path, max_packets, max_bytes)
@@ -478,7 +480,10 @@ def investigate(path, window=60, ports=10, max_packets=100000, max_bytes=64*1024
                           'initiator': initiator, 'answered': answered})
     conv_rows.sort(key=lambda r: (-(r['bytes_a_to_b'] + r['bytes_b_to_a']),
                                   r['peer_a'], r['port_a'], r['peer_b'], r['port_b']))
-    ranked = sorted(flows.items(),key=lambda item:(-item[1]['ip_bytes'],item[0]))[:top]
+    if sort_by == 'packets':
+        ranked = sorted(flows.items(), key=lambda item: (-item[1]['packets'], item[0]))[:top]
+    else:
+        ranked = sorted(flows.items(),key=lambda item:(-item[1]['ip_bytes'],item[0]))[:top]
     flow_rows=[{'source':pseudonym('ip',a),'target':pseudonym('ip',b), 'source_port':sp,'target_port':dp,
                 'protocol':protocol,'packets':f['packets'],'ip_bytes':f['ip_bytes'],
                 'first':iso(f['first']),'last':iso(f['last'])} for (a,b,sp,dp,protocol),f in ranked]
@@ -498,7 +503,7 @@ def investigate(path, window=60, ports=10, max_packets=100000, max_bytes=64*1024
                      'snaplen_truncated_records':sum(p['captured']<p['original'] for p in packets)},
             'top_flows':flow_rows, 'conversations':conv_rows[:top], 'dns_queries':dns_rows,
             'alerts':alerts,'notices':notices,
-            'settings':{'window_seconds':window,'port_threshold':ports,'top':top},
+            'settings':{'window_seconds':window,'port_threshold':ports,'top':top,'sort_by':sort_by},
             'scope':'Classic PCAP and PCAPNG Ethernet IPv4/IPv6 TCP/UDP only. Conversations pair reversed five-tuples only; no stream reassembly or payload export. Per-report pseudonyms. Heuristics, not confirmed attacks.'}
 
 
@@ -575,6 +580,8 @@ def main(argv=None):
     parser.add_argument('--ports',type=int,default=10)
     parser.add_argument('--max-packets',type=int,default=100000)
     parser.add_argument('--max-bytes',type=int,default=64*1024*1024)
+    parser.add_argument('--sort',choices=['bytes','packets'],default='bytes',
+                        help='rank the top flows by IP bytes (default) or by packet count')
     parser.add_argument('--top',type=int,default=20,
                         help='how many flows, conversations and DNS names to list (1-100)')
     parser.add_argument('--format',choices=['text','json'],default='text')
@@ -592,7 +599,7 @@ def main(argv=None):
         print_report(report,args.format)
         return 2 if report['notices'] else (1 if report['alerts'] else 0)
     try:
-        report=investigate(args.capture,args.window,args.ports,args.max_packets,args.max_bytes,args.top)
+        report=investigate(args.capture,args.window,args.ports,args.max_packets,args.max_bytes,args.top,args.sort)
     except (OSError,ValueError,OverflowError):
         print('Error: input unavailable, unsupported PCAP header or invalid limits',file=sys.stderr)
         return 2
