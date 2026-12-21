@@ -22,8 +22,10 @@ def frame(protocol,payload,src='192.0.2.10',dst='198.51.100.20'):
     return bytes.fromhex('0200000000020200000000010800')+ip+payload
 
 
-def tcp_frame(port,flags=2):
-    segment=struct.pack('!HHIIBBHHH',45000,port,1,0,0x50,flags,4096,0,0)
+def tcp_frame(port,flags=2,payload=b''):
+    # payload is empty for the demo capture; tests use it to make one flow
+    # heavier than another without changing any other field.
+    segment=struct.pack('!HHIIBBHHH',45000,port,1,0,0x50,flags,4096,0,0)+payload
     pseudo=ipaddress.ip_address('192.0.2.10').packed+ipaddress.ip_address('198.51.100.20').packed+struct.pack('!BBH',0,6,len(segment))
     segment=segment[:16]+struct.pack('!H',checksum(pseudo+segment))+segment[18:]
     return frame(6,segment)
