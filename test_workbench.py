@@ -693,3 +693,34 @@ class SortOrderTests(unittest.TestCase):
         self.write([demo.tcp_frame(443)])
         with self.assertRaises(ValueError):
             self.run_report(sort_by='weight')
+
+
+class TextConversationTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path=Path(self.temp.name)/'convs.pcap'
+    def write(self,frames,**kw):
+        self.path.write_bytes(demo.capture(frames,**kw))
+    def text(self,**kw):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            wb.print_report(wb.investigate(self.path,**kw), 'text')
+        return out.getvalue()
+
+    def test_text_report_lists_top_conversations(self):
+        self.write([demo.tcp_frame(443) for _ in range(3)])
+        text = self.text()
+        self.assertIn('Top conversations:', text)
+        self.assertIn('packets=3/0', text)
+        self.assertIn('(one-way)', text)
+
+    def test_text_report_lists_at_most_five(self):
+        self.write([demo.tcp_frame(port) for port in range(4100, 4110)])
+        text = self.text()
+        listed = [line for line in text.splitlines() if line.startswith('  ') and '<->' in line]
+        self.assertEqual(len(listed), 5)
+
+    def test_no_conversations_means_no_heading(self):
+        self.write([icmp4_frame(8)])
+        self.assertNotIn('Top conversations:', self.text())
