@@ -663,3 +663,33 @@ class TopLimitTests(unittest.TestCase):
         report = json.loads(out.getvalue())
         self.assertEqual(len(report['top_flows']), 2)
         self.assertEqual(code, 0)
+
+
+class SortOrderTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path=Path(self.temp.name)/'sort.pcap'
+    def write(self,frames,**kw):
+        self.path.write_bytes(demo.capture(frames,**kw))
+    def run_report(self,**kw):
+        return wb.investigate(self.path,**kw)
+
+    def test_bytes_is_the_default_order(self):
+        # one big packet to 443 and three small ones to 80
+        self.write([demo.tcp_frame(443, payload=b'x'*900)] + [demo.tcp_frame(80) for _ in range(3)])
+        report = self.run_report()
+        self.assertEqual(report['settings']['sort_by'], 'bytes')
+        self.assertEqual(report['top_flows'][0]['target_port'], 443)
+
+    def test_packets_order_puts_the_busiest_flow_first(self):
+        self.write([demo.tcp_frame(443, payload=b'x'*900)] + [demo.tcp_frame(80) for _ in range(3)])
+        report = self.run_report(sort_by='packets')
+        self.assertEqual(report['settings']['sort_by'], 'packets')
+        self.assertEqual(report['top_flows'][0]['target_port'], 80)
+        self.assertEqual(report['top_flows'][0]['packets'], 3)
+
+    def test_an_unknown_order_is_rejected(self):
+        self.write([demo.tcp_frame(443)])
+        with self.assertRaises(ValueError):
+            self.run_report(sort_by='weight')
