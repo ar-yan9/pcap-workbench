@@ -39,6 +39,8 @@ Exit codes: **0** = no heuristic alerts in the decoded scope; **1** = review ale
   unreachable replies is now visible instead of being folded into
   "unsupported-transport".
 - Bidirectional conversation summaries that pair reversed five-tuples: per-conversation packet/byte counts per direction, initiator side and one-way (unanswered) flags.
+- The text report names the ICMP message types it saw, busiest first, so a
+  scan answered by unreachable replies reads as that instead of a count.
 - The text report lists the top five conversations with their per-direction
   packet and byte counts and a one-way marker, so the terminal output says what
   the capture actually contained instead of only how much of it there was.
