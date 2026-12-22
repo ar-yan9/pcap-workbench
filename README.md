@@ -44,6 +44,15 @@ Exit codes: **0** = no heuristic alerts in the decoded scope; **1** = review ale
 - The text report lists the top five conversations with their per-direction
   packet and byte counts and a one-way marker, so the terminal output says what
   the capture actually contained instead of only how much of it there was.
+- An HTML report: `--format html` prints one self-contained page with the
+  summary, alerts, top flows and conversations, no external CSS, scripts or
+  assets, and every value escaped. It is meant to be mailed or attached, so it
+  carries the same per-report pseudonyms and no raw addresses.
+- The port-scan rule now runs on Zeek conn.log reports too: the same sliding
+  window over connection timestamps, counting distinct responder ports per
+  originator/target pair, with the connection uids as evidence. A log cannot
+  show SYN flags, so a pair that talks to many ports is reported whether or not
+  those connections completed, and the report scope says so.
 - `--sort bytes|packets` (default bytes) ranks the top flows by IP bytes or by
   packet count, and the choice is recorded under `settings.sort_by`; a small
   chatty flow and a big quiet one are different findings.
