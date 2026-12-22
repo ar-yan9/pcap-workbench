@@ -786,6 +786,15 @@ class HtmlReportTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn('<!DOCTYPE html>', out.getvalue())
 
+    def test_html_shows_the_protocol_lines_the_text_report_shows(self):
+        self.write([demo.tcp_frame(443, flags=2), icmp4_frame(8)])
+        page = self.html()
+        self.assertIn('Capture span', page)
+        self.assertIn('TCP flags', page)
+        self.assertIn('syn=1', page)
+        self.assertIn('ICMP types', page)
+        self.assertIn('echo-request=1', page)
+
     def test_html_for_a_zeek_report(self):
         text = conn_log(conn_row('192.0.2.10', 50000, '198.51.100.20', 80, 'tcp', 100, 2, 900, 5))
         page = wb.render_html(wb.zeek_report(text))
