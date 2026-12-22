@@ -624,6 +624,21 @@ def render_html(report):
                    ('One-way conversations', stats['one_way_conversations']),
                    ('DNS questions', stats['dns_questions']),
                    ('Capture span (s)', stats['duration_seconds'])]
+    if stats.get('source') != 'zeek-conn':
+        # The text report names the capture span, the TCP flags and the ICMP
+        # types; the page carries the same facts so the two outputs agree.
+        if stats.get('first_packet'):
+            summary.append(('Capture span', '%s to %s (%ss, %s packet/s)'
+                            % (stats['first_packet'], stats['last_packet'],
+                               stats['duration_seconds'], stats['packets_per_second'])))
+        flags = stats.get('tcp_flags') or {}
+        shown = [k for k in ('syn', 'syn_ack', 'fin', 'rst', 'psh', 'urg') if k in flags]
+        if shown:
+            summary.append(('TCP flags', ', '.join('%s=%d' % (k, flags[k]) for k in shown)))
+        icmp = stats.get('icmp_types') or {}
+        if icmp:
+            summary.append(('ICMP types', ', '.join('%s=%d' % (k, icmp[k])
+                                                    for k in sorted(icmp, key=lambda k: (-icmp[k], k)))))
     alerts = report['alerts']
     alert_rows = [(a['rule'], a['severity'], a['source'], a['target'],
                    a.get('distinct_destination_ports', ''), a.get('detected_at', '')) for a in alerts]
