@@ -5,6 +5,7 @@ from collections import Counter, defaultdict, deque
 from datetime import datetime, timezone
 import hashlib
 import hmac
+from html import escape
 import ipaddress
 import json
 from pathlib import Path
@@ -377,6 +378,59 @@ def iso(time_ns):
     return datetime.fromtimestamp(time_ns/1000000000, timezone.utc).isoformat()
 
 
+def iso_seconds(ts):
+    return datetime.fromtimestamp(ts, timezone.utc).isoformat()
+
+
+def _seconds(value):
+    """A Zeek timestamp cell as a float, or None when it is unset or unreadable."""
+    if value is None or value in ('', '-'):
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _port(value):
+    try:
+        return int(str(value))
+    except (TypeError, ValueError):
+        return 0
+
+
+def zeek_scan_alerts(rows, window, ports, pseudonym):
+    """The same sliding-window rule as the capture path, over connection records.
+
+    A conn.log row is one connection with its own timestamp, so the rule counts
+    distinct responder ports per originator/target pair inside the window. It
+    cannot see SYN flags the way a capture can, so a pair that talks to many
+    ports is reported whether or not those connections completed; that is a
+    weaker signal, and the alert says so by naming the connections as evidence
+    rather than packets.
+    """
+    queues, emitted, alerts = defaultdict(deque), set(), []
+    timed = [(ts, row) for ts, row in ((_seconds(row.get('ts')), row) for row in rows) if ts is not None]
+    for ts, row in sorted(timed, key=lambda item: (item[0], str(item[1].get('uid', '')))):
+        orig, resp = row.get('id.orig_h'), row.get('id.resp_h')
+        if not orig or not resp:
+            continue
+        pair = (orig, resp)
+        queue = queues[pair]
+        while queue and ts - queue[0][0] > window:
+            queue.popleft()
+        queue.append((ts, _port(row.get('id.resp_p')), row.get('uid') or ''))
+        distinct = {port for _, port, _ in queue}
+        if len(distinct) >= ports and pair not in emitted:
+            emitted.add(pair)
+            alerts.append({'rule': 'possible-port-scan', 'severity': 'medium',
+                           'source': pseudonym('ip', orig), 'target': pseudonym('ip', resp),
+                           'distinct_destination_ports': len(distinct),
+                           'detected_at': iso_seconds(ts),
+                           'evidence_connections': [uid for _, _, uid in queue if uid]})
+    return alerts
+
+
 def pseudonymizer():
     """A per-report label maker: one address reads the same inside a report and
     differently in the next, and no raw address is ever exported."""
@@ -508,11 +562,12 @@ def investigate(path, window=60, ports=10, max_packets=100000, max_bytes=64*1024
 
 
 ZEEK_SCOPE = ('Zeek conn.log only. Counts and pseudonymized directional flows; '
-              'no payload, no addresses, no capture decoding, and the scan rule '
-              'is not applied to logs yet.')
+              'no payload, no addresses, no capture decoding. The scan rule runs '
+              'on connections and their timestamps, so it cannot see SYN flags '
+              'and cannot tell a refused connection from a completed one.')
 
 
-def zeek_report(text, limit=20):
+def zeek_report(text, limit=20, window=60, ports=10):
     """A report built from a Zeek conn.log instead of a capture.
 
     The keys are named for what they are rather than borrowed from the capture
@@ -523,7 +578,9 @@ def zeek_report(text, limit=20):
     """
     summary = zeek_conn.summary(text)
     flows, skipped = zeek_conn.conn_flows(text)
+    rows, _ = zeek_conn.parse_conn_log(text)
     pseudonym = pseudonymizer()
+    alerts = zeek_scan_alerts(rows, window, ports, pseudonym)
     ranked = sorted(flows.items(), key=lambda kv: (-kv[1]['packets'], -kv[1]['ip_bytes']))[:limit]
     top_flows = [{'source': pseudonym('ip', key[0]), 'target': pseudonym('ip', key[1]),
                   'source_port': key[2], 'target_port': key[3], 'protocol': key[4],
@@ -536,15 +593,92 @@ def zeek_report(text, limit=20):
                   'ip_bytes': summary['ip_bytes'], 'directional_flows': len(flows),
                   'unparsed_lines': summary['unparsed_lines']},
         'top_flows': top_flows,
-        'alerts': [],
+        'alerts': alerts,
         'notices': [],
+        'settings': {'window_seconds': window, 'port_threshold': ports},
         'scope': ZEEK_SCOPE,
     }
+
+
+def render_html(report):
+    """A single self-contained page: no assets, no external CSS, opens anywhere.
+
+    Every value goes through escape() even though the report is already
+    pseudonymized: the page is meant to be mailed to someone, and a report that
+    trusts its own inputs is one bad detail string away from being a hole.
+    """
+    def rows(items, headers):
+        head = ''.join('<th>%s</th>' % escape(h) for h in headers)
+        body = ''.join('<tr>' + ''.join('<td>%s</td>' % escape(str(cell)) for cell in item) + '</tr>'
+                       for item in items)
+        return '<table><tr>%s</tr>%s</table>' % (head, body)
+
+    stats = report['stats']
+    if stats.get('source') == 'zeek-conn':
+        summary = [('Source', 'Zeek conn.log'), ('Connections', stats['connections']),
+                   ('Directional flows', stats['directional_flows']), ('Packets', stats['packets']),
+                   ('Unparsed lines', stats['unparsed_lines'])]
+    else:
+        summary = [('Capture', stats['capture_format']), ('Decoded packets', stats['decoded_packets']),
+                   ('Conversations', stats['conversations']),
+                   ('One-way conversations', stats['one_way_conversations']),
+                   ('DNS questions', stats['dns_questions']),
+                   ('Capture span (s)', stats['duration_seconds'])]
+    alerts = report['alerts']
+    alert_rows = [(a['rule'], a['severity'], a['source'], a['target'],
+                   a.get('distinct_destination_ports', ''), a.get('detected_at', '')) for a in alerts]
+    flow_rows = [(f['source'], f['source_port'], f['target'], f['target_port'], f['protocol'],
+                  f['packets'], f['ip_bytes']) for f in report['top_flows']]
+    conv_rows = [(c['peer_a'], c['port_a'], c['peer_b'], c['port_b'], c['protocol'],
+                  c['packets_a_to_b'], c['packets_b_to_a'], 'yes' if c['answered'] else 'no')
+                 for c in report.get('conversations', [])]
+    notices = ''.join('<li>%s</li>' % escape(str(n)) for n in report['notices'])
+
+    def section(title, table):
+        return '<h2>%s</h2>%s' % (escape(title), table)
+
+    return """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Capture report</title>
+<style>
+body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 56rem; line-height: 1.5; color: #1b1b1b; }
+table { border-collapse: collapse; margin: 0.5rem 0 1.5rem; width: 100%%; }
+td, th { border: 1px solid #ccc; padding: 0.25rem 0.6rem; text-align: left; }
+th { background: #f4f4f4; }
+.alert { color: #a11; }
+small { color: #666; }
+</style>
+</head>
+<body>
+<h1>Capture report</h1>
+<p><small>%s</small></p>
+%s
+%s
+%s
+%s
+%s
+</body>
+</html>
+""" % (escape(report['scope']),
+       section('Summary', rows(summary, ('Item', 'Value'))),
+       section('Alerts', rows(alert_rows, ('Rule', 'Severity', 'Source', 'Target', 'Ports', 'Detected'))
+               if alert_rows else '<p>None.</p>'),
+       section('Top flows', rows(flow_rows, ('Source', 'Port', 'Target', 'Port', 'Protocol', 'Packets', 'Bytes'))
+               if flow_rows else '<p>None.</p>'),
+       section('Conversations', rows(conv_rows, ('Peer A', 'Port', 'Peer B', 'Port', 'Protocol',
+                                                 'A to B packets', 'B to A packets', 'Answered'))
+               if conv_rows else '<p>None.</p>'),
+       ('<h2>Notices</h2><ul>%s</ul>' % notices) if notices else '')
 
 
 def print_report(report, fmt):
     if fmt == 'json':
         print(json.dumps(report, indent=2))
+        return
+    if fmt == 'html':
+        print(render_html(report))
         return
     stats = report['stats']
     if stats.get('source') == 'zeek-conn':
@@ -597,7 +731,7 @@ def main(argv=None):
                         help='rank the top flows by IP bytes (default) or by packet count')
     parser.add_argument('--top',type=int,default=20,
                         help='how many flows, conversations and DNS names to list (1-100)')
-    parser.add_argument('--format',choices=['text','json'],default='text')
+    parser.add_argument('--format',choices=['text','json','html'],default='text')
     args=parser.parse_args(argv)
     if bool(args.capture) == bool(args.zeek_conn):
         print('Error: give one capture file or --zeek-conn PATH',file=sys.stderr)
@@ -608,7 +742,7 @@ def main(argv=None):
         except OSError:
             print('Error: input unavailable',file=sys.stderr)
             return 2
-        report=zeek_report(text,limit=args.top)
+        report=zeek_report(text,limit=args.top,window=args.window,ports=args.ports)
         print_report(report,args.format)
         return 2 if report['notices'] else (1 if report['alerts'] else 0)
     try:
