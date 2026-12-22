@@ -744,3 +744,86 @@ class IcmpTextLineTests(unittest.TestCase):
 
     def test_no_icmp_means_no_line(self):
         self.assertNotIn('ICMP types:', self.text([demo.tcp_frame(443)]))
+
+
+class HtmlReportTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path=Path(self.temp.name)/'report.pcap'
+    def write(self,frames,**kw):
+        self.path.write_bytes(demo.capture(frames,**kw))
+    def html(self,**kw):
+        return wb.render_html(wb.investigate(self.path,**kw))
+
+    def test_html_is_one_self_contained_page(self):
+        self.write([demo.tcp_frame(port) for port in range(20, 32)] + [demo.dns_frame()])
+        page = self.html()
+        self.assertTrue(page.startswith('<!DOCTYPE html>'))
+        self.assertIn('<title>Capture report</title>', page)
+        self.assertIn('<h2>Summary</h2>', page)
+        self.assertNotIn('http://', page.split('</style>')[1])
+        self.assertNotIn('<script', page)
+
+    def test_html_shows_the_alert_and_the_counts(self):
+        self.write([demo.tcp_frame(port) for port in range(20, 32)])
+        page = self.html()
+        self.assertIn('possible-port-scan', page)
+        self.assertIn('<h2>Alerts</h2>', page)
+        self.assertIn('12', page)
+
+    def test_html_carries_no_raw_addresses(self):
+        self.write([demo.tcp_frame(port) for port in range(20, 32)] + [demo.dns_frame()])
+        page = self.html()
+        for private in ('192.0.2.10', '198.51.100.20', 'demo.test'):
+            self.assertNotIn(private, page)
+
+    def test_cli_prints_html(self):
+        self.write([demo.tcp_frame(443)])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = wb.main([str(self.path), '--format', 'html'])
+        self.assertEqual(code, 0)
+        self.assertIn('<!DOCTYPE html>', out.getvalue())
+
+    def test_html_for_a_zeek_report(self):
+        text = conn_log(conn_row('192.0.2.10', 50000, '198.51.100.20', 80, 'tcp', 100, 2, 900, 5))
+        page = wb.render_html(wb.zeek_report(text))
+        self.assertIn('Zeek conn.log', page)
+        self.assertNotIn('192.0.2.10', page)
+
+
+class ZeekScanRuleTests(unittest.TestCase):
+    def scan(self, rows, **kw):
+        return wb.zeek_report(conn_log(*rows), **kw)['alerts']
+
+    def test_ten_ports_from_one_source_raise_the_alert(self):
+        rows = [conn_row('192.0.2.10', 50000 + i, '198.51.100.20', 20 + i, 'tcp', 100, 2, 0, 0,
+                         ts=1.0 + i, uid='C%d' % i) for i in range(10)]
+        alerts = self.scan(rows)
+        self.assertEqual(len(alerts), 1)
+        self.assertEqual(alerts[0]['rule'], 'possible-port-scan')
+        self.assertEqual(alerts[0]['distinct_destination_ports'], 10)
+        self.assertEqual(len(alerts[0]['evidence_connections']), 10)
+        self.assertNotIn('192.0.2.10', json.dumps(alerts))
+
+    def test_nine_ports_are_below_the_threshold(self):
+        rows = [conn_row('192.0.2.10', 50000 + i, '198.51.100.20', 20 + i, 'tcp', 100, 2, 0, 0,
+                         ts=1.0 + i) for i in range(9)]
+        self.assertEqual(self.scan(rows), [])
+
+    def test_connections_spread_beyond_the_window_do_not_count(self):
+        rows = [conn_row('192.0.2.10', 50000 + i, '198.51.100.20', 20 + i, 'tcp', 100, 2, 0, 0,
+                         ts=1.0 + i * 10) for i in range(10)]
+        self.assertEqual(self.scan(rows, window=60), [])
+        self.assertEqual(len(self.scan(rows, window=200)), 1)
+
+    def test_repeated_port_does_not_count_twice(self):
+        rows = [conn_row('192.0.2.10', 50000 + i, '198.51.100.20', 443, 'tcp', 100, 2, 0, 0,
+                         ts=1.0 + i) for i in range(12)]
+        self.assertEqual(self.scan(rows), [])
+
+    def test_scope_text_no_longer_promises_no_alerts(self):
+        report = wb.zeek_report(conn_log())
+        self.assertNotIn('not applied to logs', report['scope'])
+        self.assertEqual(report['settings']['port_threshold'], 10)
