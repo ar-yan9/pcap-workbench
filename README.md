@@ -47,7 +47,9 @@ Exit codes: **0** = no heuristic alerts in the decoded scope; **1** = review ale
 - An HTML report: `--format html` prints one self-contained page with the
   summary, alerts, top flows and conversations, no external CSS, scripts or
   assets, and every value escaped. It is meant to be mailed or attached, so it
-  carries the same per-report pseudonyms and no raw addresses.
+  carries the same per-report pseudonyms and no raw addresses. The summary rows
+  carry the same facts as the text report, including the capture span, the TCP
+  flags and the ICMP types, so the page and the terminal do not disagree.
 - The port-scan rule now runs on Zeek conn.log reports too: the same sliding
   window over connection timestamps, counting distinct responder ports per
   originator/target pair, with the connection uids as evidence. A log cannot
