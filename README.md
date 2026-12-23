@@ -50,6 +50,10 @@ Exit codes: **0** = no heuristic alerts in the decoded scope; **1** = review ale
   carries the same per-report pseudonyms and no raw addresses. The summary rows
   carry the same facts as the text report, including the capture span, the TCP
   flags and the ICMP types, so the page and the terminal do not disagree.
+- A Markdown report: `--format md` prints the same report as GitHub-flavoured
+  tables, so a finding can be pasted into a ticket or an issue without a
+  screenshot. Pipes inside a value are escaped, because one stray pipe would
+  shift every later cell.
 - The port-scan rule now runs on Zeek conn.log reports too: the same sliding
   window over connection timestamps, counting distinct responder ports per
   originator/target pair, with the connection uids as evidence. A log cannot
