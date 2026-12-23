@@ -600,6 +600,47 @@ def zeek_report(text, limit=20, window=60, ports=10):
     }
 
 
+def report_tables(report):
+    """The facts every renderer shows, so the text, HTML and Markdown reports
+    cannot drift apart: the summary rows, alerts, top flows and conversations."""
+    stats = report['stats']
+    if stats.get('source') == 'zeek-conn':
+        summary = [('Source', 'Zeek conn.log'), ('Connections', stats['connections']),
+                   ('Directional flows', stats['directional_flows']), ('Packets', stats['packets']),
+                   ('Unparsed lines', stats['unparsed_lines'])]
+    else:
+        summary = [('Capture', stats['capture_format']), ('Decoded packets', stats['decoded_packets']),
+                   ('Conversations', stats['conversations']),
+                   ('One-way conversations', stats['one_way_conversations']),
+                   ('DNS questions', stats['dns_questions']),
+                   ('Capture span (s)', stats['duration_seconds'])]
+        # The text report names the capture span, the TCP flags and the ICMP
+        # types; every renderer carries the same facts so the outputs agree.
+        if stats.get('first_packet'):
+            summary.append(('Capture span', '%s to %s (%ss, %s packet/s)'
+                            % (stats['first_packet'], stats['last_packet'],
+                               stats['duration_seconds'], stats['packets_per_second'])))
+        flags = stats.get('tcp_flags') or {}
+        shown = [k for k in ('syn', 'syn_ack', 'fin', 'rst', 'psh', 'urg') if k in flags]
+        if shown:
+            summary.append(('TCP flags', ', '.join('%s=%d' % (k, flags[k]) for k in shown)))
+        icmp = stats.get('icmp_types') or {}
+        if icmp:
+            summary.append(('ICMP types', ', '.join('%s=%d' % (k, icmp[k])
+                                                    for k in sorted(icmp, key=lambda k: (-icmp[k], k)))))
+    return {
+        'summary': summary,
+        'alerts': [(a['rule'], a['severity'], a['source'], a['target'],
+                    a.get('distinct_destination_ports', ''), a.get('detected_at', ''))
+                   for a in report['alerts']],
+        'flows': [(f['source'], f['source_port'], f['target'], f['target_port'], f['protocol'],
+                   f['packets'], f['ip_bytes']) for f in report['top_flows']],
+        'conversations': [(c['peer_a'], c['port_a'], c['peer_b'], c['port_b'], c['protocol'],
+                           c['packets_a_to_b'], c['packets_b_to_a'], 'yes' if c['answered'] else 'no')
+                          for c in report.get('conversations', [])],
+    }
+
+
 def render_html(report):
     """A single self-contained page: no assets, no external CSS, opens anywhere.
 
@@ -613,40 +654,11 @@ def render_html(report):
                        for item in items)
         return '<table><tr>%s</tr>%s</table>' % (head, body)
 
-    stats = report['stats']
-    if stats.get('source') == 'zeek-conn':
-        summary = [('Source', 'Zeek conn.log'), ('Connections', stats['connections']),
-                   ('Directional flows', stats['directional_flows']), ('Packets', stats['packets']),
-                   ('Unparsed lines', stats['unparsed_lines'])]
-    else:
-        summary = [('Capture', stats['capture_format']), ('Decoded packets', stats['decoded_packets']),
-                   ('Conversations', stats['conversations']),
-                   ('One-way conversations', stats['one_way_conversations']),
-                   ('DNS questions', stats['dns_questions']),
-                   ('Capture span (s)', stats['duration_seconds'])]
-    if stats.get('source') != 'zeek-conn':
-        # The text report names the capture span, the TCP flags and the ICMP
-        # types; the page carries the same facts so the two outputs agree.
-        if stats.get('first_packet'):
-            summary.append(('Capture span', '%s to %s (%ss, %s packet/s)'
-                            % (stats['first_packet'], stats['last_packet'],
-                               stats['duration_seconds'], stats['packets_per_second'])))
-        flags = stats.get('tcp_flags') or {}
-        shown = [k for k in ('syn', 'syn_ack', 'fin', 'rst', 'psh', 'urg') if k in flags]
-        if shown:
-            summary.append(('TCP flags', ', '.join('%s=%d' % (k, flags[k]) for k in shown)))
-        icmp = stats.get('icmp_types') or {}
-        if icmp:
-            summary.append(('ICMP types', ', '.join('%s=%d' % (k, icmp[k])
-                                                    for k in sorted(icmp, key=lambda k: (-icmp[k], k)))))
-    alerts = report['alerts']
-    alert_rows = [(a['rule'], a['severity'], a['source'], a['target'],
-                   a.get('distinct_destination_ports', ''), a.get('detected_at', '')) for a in alerts]
-    flow_rows = [(f['source'], f['source_port'], f['target'], f['target_port'], f['protocol'],
-                  f['packets'], f['ip_bytes']) for f in report['top_flows']]
-    conv_rows = [(c['peer_a'], c['port_a'], c['peer_b'], c['port_b'], c['protocol'],
-                  c['packets_a_to_b'], c['packets_b_to_a'], 'yes' if c['answered'] else 'no')
-                 for c in report.get('conversations', [])]
+    tables = report_tables(report)
+    summary = tables['summary']
+    alert_rows = tables['alerts']
+    flow_rows = tables['flows']
+    conv_rows = tables['conversations']
     notices = ''.join('<li>%s</li>' % escape(str(n)) for n in report['notices'])
 
     def section(title, table):
@@ -688,12 +700,45 @@ small { color: #666; }
        ('<h2>Notices</h2><ul>%s</ul>' % notices) if notices else '')
 
 
+def render_markdown(report):
+    """The same report as GitHub-flavoured Markdown, for pasting into a ticket.
+
+    A pipe inside a value would end the table cell and shift every later cell,
+    so pipes are escaped and newlines become spaces.
+    """
+    def cell(value):
+        return str(value).replace('|', '\\|').replace('\n', ' ')
+
+    def table(headers, items):
+        lines = ['| ' + ' | '.join(headers) + ' |',
+                 '| ' + ' | '.join('---' for _ in headers) + ' |']
+        lines += ['| ' + ' | '.join(cell(c) for c in item) + ' |' for item in items]
+        return '\n'.join(lines)
+
+    tables = report_tables(report)
+    parts = ['# Capture report', '', '*%s*' % cell(report['scope']), '',
+             '## Summary', table(['Item', 'Value'], tables['summary']), '',
+             '## Alerts', table(['Rule', 'Severity', 'Source', 'Target', 'Ports', 'Detected'],
+                                tables['alerts']) if tables['alerts'] else 'None.', '',
+             '## Top flows', table(['Source', 'Port', 'Target', 'Port', 'Protocol', 'Packets', 'Bytes'],
+                                   tables['flows']) if tables['flows'] else 'None.', '',
+             '## Conversations', table(['Peer A', 'Port', 'Peer B', 'Port', 'Protocol',
+                                        'A to B packets', 'B to A packets', 'Answered'],
+                                       tables['conversations']) if tables['conversations'] else 'None.']
+    if report['notices']:
+        parts += ['', '## Notices'] + ['- ' + cell(n) for n in report['notices']]
+    return '\n'.join(parts)
+
+
 def print_report(report, fmt):
     if fmt == 'json':
         print(json.dumps(report, indent=2))
         return
     if fmt == 'html':
         print(render_html(report))
+        return
+    if fmt == 'md':
+        print(render_markdown(report))
         return
     stats = report['stats']
     if stats.get('source') == 'zeek-conn':
@@ -746,7 +791,7 @@ def main(argv=None):
                         help='rank the top flows by IP bytes (default) or by packet count')
     parser.add_argument('--top',type=int,default=20,
                         help='how many flows, conversations and DNS names to list (1-100)')
-    parser.add_argument('--format',choices=['text','json','html'],default='text')
+    parser.add_argument('--format',choices=['text','json','html','md'],default='text')
     args=parser.parse_args(argv)
     if bool(args.capture) == bool(args.zeek_conn):
         print('Error: give one capture file or --zeek-conn PATH',file=sys.stderr)
