@@ -802,6 +802,54 @@ class HtmlReportTests(unittest.TestCase):
         self.assertNotIn('192.0.2.10', page)
 
 
+class MarkdownReportTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path=Path(self.temp.name)/'report.pcap'
+    def write(self,frames,**kw):
+        self.path.write_bytes(demo.capture(frames,**kw))
+    def md(self,**kw):
+        return wb.render_markdown(wb.investigate(self.path,**kw))
+
+    def test_markdown_is_a_report_with_tables(self):
+        self.write([demo.tcp_frame(port) for port in range(20, 32)])
+        page = self.md()
+        self.assertTrue(page.startswith('# Capture report'))
+        self.assertIn('## Summary', page)
+        self.assertIn('## Alerts', page)
+        self.assertIn('| Rule | Severity | Source | Target | Ports | Detected |', page)
+        self.assertIn('possible-port-scan', page)
+
+    def test_markdown_escapes_a_pipe_inside_a_cell(self):
+        self.write([demo.tcp_frame(443)])
+        report = wb.investigate(self.path)
+        report['notices'].append('a|b')
+        page = wb.render_markdown(report)
+        self.assertIn('a\\|b', page)
+        self.assertNotIn('a|b', page)
+
+    def test_markdown_carries_no_raw_addresses(self):
+        self.write([demo.tcp_frame(port) for port in range(20, 32)] + [demo.dns_frame()])
+        page = self.md()
+        for private in ('192.0.2.10', '198.51.100.20', 'demo.test'):
+            self.assertNotIn(private, page)
+
+    def test_markdown_for_a_zeek_report(self):
+        text = conn_log(conn_row('192.0.2.10', 50000, '198.51.100.20', 80, 'tcp', 100, 2, 900, 5))
+        page = wb.render_markdown(wb.zeek_report(text))
+        self.assertIn('Zeek conn.log', page)
+        self.assertNotIn('192.0.2.10', page)
+
+    def test_cli_prints_markdown(self):
+        self.write([demo.tcp_frame(443)])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = wb.main([str(self.path), '--format', 'md'])
+        self.assertEqual(code, 0)
+        self.assertTrue(out.getvalue().startswith('# Capture report'))
+
+
 class ZeekScanRuleTests(unittest.TestCase):
     def scan(self, rows, **kw):
         return wb.zeek_report(conn_log(*rows), **kw)['alerts']
