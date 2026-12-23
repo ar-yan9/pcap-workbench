@@ -64,7 +64,11 @@ Exit codes: **0** = no heuristic alerts in the decoded scope; **1** = review ale
   chatty flow and a big quiet one are different findings.
 - `--top N` (1-100, default 20) controls how many top flows, conversations and
   DNS names a report lists, and the value it used is recorded under
-  `settings.top` so a trimmed report is not mistaken for a short capture.
+  `settings.top` so a trimmed report is not mistaken for a short capture. The
+  DNS names are printed as their own list in the text report and their own
+  table in the HTML and Markdown reports; before this they were counted and
+  collected but never shown, which made `--top`'s promise about DNS names
+  untrue.
 - Capture span in every report: first and last decoded packet time, the
   duration they cover and the packet rate, printed as their own line and kept
   under `stats.first_packet`, `stats.last_packet`, `stats.duration_seconds` and
