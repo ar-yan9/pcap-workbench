@@ -802,6 +802,41 @@ class HtmlReportTests(unittest.TestCase):
         self.assertNotIn('192.0.2.10', page)
 
 
+class DnsQueryTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path=Path(self.temp.name)/'dns.pcap'
+    def write(self,frames,**kw):
+        self.path.write_bytes(demo.capture(frames,**kw))
+
+    def test_text_report_lists_the_dns_names_it_counts(self):
+        self.write([demo.dns_frame(), demo.dns_frame()])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = wb.main([str(self.path)])
+        self.assertEqual(code, 0)
+        self.assertIn('Top DNS queries:', out.getvalue())
+        self.assertIn('queries=2', out.getvalue())
+        self.assertNotIn('demo.test', out.getvalue())
+
+    def test_html_and_markdown_carry_the_dns_table(self):
+        self.write([demo.dns_frame()])
+        report = wb.investigate(self.path)
+        page = wb.render_html(report)
+        self.assertIn('<h2>DNS queries</h2>', page)
+        self.assertIn('<th>Queries</th>', page)
+        md = wb.render_markdown(report)
+        self.assertIn('## DNS queries', md)
+        self.assertIn('| Name | Type | Queries |', md)
+
+    def test_a_capture_without_dns_shows_no_dns_section(self):
+        self.write([demo.tcp_frame(443)])
+        report = wb.investigate(self.path)
+        self.assertNotIn('<h2>DNS queries</h2>', wb.render_html(report))
+        self.assertIn('## DNS queries\nNone.', wb.render_markdown(report))
+
+
 class MarkdownReportTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory()
