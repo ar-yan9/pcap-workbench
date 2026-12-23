@@ -638,6 +638,7 @@ def report_tables(report):
         'conversations': [(c['peer_a'], c['port_a'], c['peer_b'], c['port_b'], c['protocol'],
                            c['packets_a_to_b'], c['packets_b_to_a'], 'yes' if c['answered'] else 'no')
                           for c in report.get('conversations', [])],
+        'dns': [(d['name'], d['query_type'], d['queries']) for d in report.get('dns_queries', [])],
     }
 
 
@@ -659,6 +660,7 @@ def render_html(report):
     alert_rows = tables['alerts']
     flow_rows = tables['flows']
     conv_rows = tables['conversations']
+    dns_rows = tables['dns']
     notices = ''.join('<li>%s</li>' % escape(str(n)) for n in report['notices'])
 
     def section(title, table):
@@ -686,6 +688,7 @@ small { color: #666; }
 %s
 %s
 %s
+%s
 </body>
 </html>
 """ % (escape(report['scope']),
@@ -697,6 +700,8 @@ small { color: #666; }
        section('Conversations', rows(conv_rows, ('Peer A', 'Port', 'Peer B', 'Port', 'Protocol',
                                                  'A to B packets', 'B to A packets', 'Answered'))
                if conv_rows else '<p>None.</p>'),
+       section('DNS queries', rows(dns_rows, ('Name', 'Type', 'Queries')))
+       if dns_rows else '',
        ('<h2>Notices</h2><ul>%s</ul>' % notices) if notices else '')
 
 
@@ -724,7 +729,9 @@ def render_markdown(report):
                                    tables['flows']) if tables['flows'] else 'None.', '',
              '## Conversations', table(['Peer A', 'Port', 'Peer B', 'Port', 'Protocol',
                                         'A to B packets', 'B to A packets', 'Answered'],
-                                       tables['conversations']) if tables['conversations'] else 'None.']
+                                       tables['conversations']) if tables['conversations'] else 'None.',
+             '', '## DNS queries', table(['Name', 'Type', 'Queries'], tables['dns'])
+             if tables['dns'] else 'None.']
     if report['notices']:
         parts += ['', '## Notices'] + ['- ' + cell(n) for n in report['notices']]
     return '\n'.join(parts)
@@ -761,6 +768,11 @@ def print_report(report, fmt):
         if icmp:
             print('ICMP types: ' + ', '.join('%s=%d' % (k, icmp[k])
                                              for k in sorted(icmp, key=lambda k: (-icmp[k], k))))
+        dns = report.get('dns_queries') or []
+        if dns:
+            print('Top DNS queries:')
+            for row in dns:
+                print('  %s %s queries=%d' % (row['name'], row['query_type'], row['queries']))
         conversations = report.get('conversations') or []
         if conversations:
             print('Top conversations:')
