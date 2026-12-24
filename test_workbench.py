@@ -837,6 +837,34 @@ class DnsQueryTests(unittest.TestCase):
         self.assertIn('## DNS queries\nNone.', wb.render_markdown(report))
 
 
+class TimelineTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path=Path(self.temp.name)/'scan.pcap'
+    def write(self,frames,**kw):
+        self.path.write_bytes(demo.capture(frames,**kw))
+
+    def test_timeline_is_oldest_first_and_holds_the_alert(self):
+        self.write([demo.tcp_frame(port) for port in range(20, 32)])
+        timeline = wb.report_timeline(wb.investigate(self.path))
+        self.assertTrue(timeline)
+        self.assertEqual([row[0] for row in timeline], sorted(row[0] for row in timeline))
+        self.assertIn('alert', [row[1] for row in timeline])
+        self.assertTrue(any('possible-port-scan' in row[2] for row in timeline))
+
+    def test_text_html_and_markdown_show_the_timeline(self):
+        self.write([demo.tcp_frame(port) for port in range(20, 32)])
+        report = wb.investigate(self.path)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            wb.print_report(report, 'text')
+        self.assertIn('Timeline:', out.getvalue())
+        self.assertIn('<h2>Timeline</h2>', wb.render_html(report))
+        self.assertIn('## Timeline', wb.render_markdown(report))
+        self.assertNotIn('192.0.2.10', wb.render_html(report))
+
+
 class MarkdownReportTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory()

@@ -69,6 +69,10 @@ Exit codes: **0** = no heuristic alerts in the decoded scope; **1** = review ale
   table in the HTML and Markdown reports; before this they were counted and
   collected but never shown, which made `--top`'s promise about DNS names
   untrue.
+- A timeline in every report: when each alert fired and when each top flow
+  first appeared, oldest first, so an investigation reads forwards instead of
+  reconstructing the order from separate tables. The text report prints the
+  first ten events; the HTML and Markdown reports carry all of them.
 - Capture span in every report: first and last decoded packet time, the
   duration they cover and the packet rate, printed as their own line and kept
   under `stats.first_packet`, `stats.last_packet`, `stats.duration_seconds` and
