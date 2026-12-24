@@ -600,6 +600,24 @@ def zeek_report(text, limit=20, window=60, ports=10):
     }
 
 
+def report_timeline(report):
+    """The moments worth putting in order: when each alert fired and when each
+    of the top flows first appeared, oldest first. A report split into tables
+    makes a reader reconstruct the order by hand; this says it once."""
+    events = []
+    for alert in report['alerts']:
+        if alert.get('detected_at'):
+            events.append((alert['detected_at'], 'alert',
+                           '%s %s -> %s' % (alert['rule'], alert['source'], alert['target'])))
+    for flow in report['top_flows']:
+        if flow.get('first'):
+            events.append((flow['first'], 'flow',
+                           '%s:%s -> %s:%s %s' % (flow['source'], flow['source_port'],
+                                                  flow['target'], flow['target_port'],
+                                                  flow['protocol'])))
+    return sorted(events, key=lambda event: (event[0], event[1], event[2]))
+
+
 def report_tables(report):
     """The facts every renderer shows, so the text, HTML and Markdown reports
     cannot drift apart: the summary rows, alerts, top flows and conversations."""
@@ -661,6 +679,7 @@ def render_html(report):
     flow_rows = tables['flows']
     conv_rows = tables['conversations']
     dns_rows = tables['dns']
+    timeline_rows = report_timeline(report)
     notices = ''.join('<li>%s</li>' % escape(str(n)) for n in report['notices'])
 
     def section(title, table):
@@ -689,6 +708,7 @@ small { color: #666; }
 %s
 %s
 %s
+%s
 </body>
 </html>
 """ % (escape(report['scope']),
@@ -697,6 +717,8 @@ small { color: #666; }
                if alert_rows else '<p>None.</p>'),
        section('Top flows', rows(flow_rows, ('Source', 'Port', 'Target', 'Port', 'Protocol', 'Packets', 'Bytes'))
                if flow_rows else '<p>None.</p>'),
+       section('Timeline', rows(timeline_rows, ('Time', 'Kind', 'Detail')))
+       if timeline_rows else '',
        section('Conversations', rows(conv_rows, ('Peer A', 'Port', 'Peer B', 'Port', 'Protocol',
                                                  'A to B packets', 'B to A packets', 'Answered'))
                if conv_rows else '<p>None.</p>'),
@@ -727,6 +749,8 @@ def render_markdown(report):
                                 tables['alerts']) if tables['alerts'] else 'None.', '',
              '## Top flows', table(['Source', 'Port', 'Target', 'Port', 'Protocol', 'Packets', 'Bytes'],
                                    tables['flows']) if tables['flows'] else 'None.', '',
+             '## Timeline', table(['Time', 'Kind', 'Detail'], report_timeline(report))
+             if report_timeline(report) else 'None.', '',
              '## Conversations', table(['Peer A', 'Port', 'Peer B', 'Port', 'Protocol',
                                         'A to B packets', 'B to A packets', 'Answered'],
                                        tables['conversations']) if tables['conversations'] else 'None.',
@@ -768,6 +792,11 @@ def print_report(report, fmt):
         if icmp:
             print('ICMP types: ' + ', '.join('%s=%d' % (k, icmp[k])
                                              for k in sorted(icmp, key=lambda k: (-icmp[k], k))))
+        timeline = report_timeline(report)
+        if timeline:
+            print('Timeline:')
+            for when, kind, detail in timeline[:10]:
+                print('  %s %s %s' % (when, kind, detail))
         dns = report.get('dns_queries') or []
         if dns:
             print('Top DNS queries:')
