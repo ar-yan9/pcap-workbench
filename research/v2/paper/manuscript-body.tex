@@ -117,6 +117,7 @@ attempt to use that data, and those two audits are the reason the attempt is
 scoped the way it is.
 
 \section{Detector}
+\label{sec:detector}
 
 \subsection{Families and keys}
 A probe's family comes from the low six TCP control bits. A SYN probe carries
@@ -148,8 +149,10 @@ nothing is evicted silently and no capped run is ever scored as complete.
 \section{Evaluation Method}
 
 \subsection{Corpus and split}
-The generator produces 18 families: five flag families, threshold-edge and
-repeated-burst variants, mixed families, three out-of-scope stress families
+The generator produces 18 families: five attack families over four flag
+patterns (SYN, counted both vertically and horizontally, FIN, NULL and Xmas),
+threshold-edge and repeated-burst variants, mixed families, three out-of-scope
+stress families
 (slow SYN, distributed SYN, UDP), and six benign families including ordinary
 sessions, few-port retries, approved administrative scanning, NAT-like shared
 sources, service discovery and FIN/ACK teardown. Thirty seeds per family give
@@ -178,8 +181,11 @@ Snort 3.13.2.0 with its port-scan inspector, both at shipped defaults, both
 activated and validated on positive and negative controls before any held-out
 run. Two diagnostics follow: a Zeek run with only its private-address
 classification changed, and Snort at its low and high presets plus a
-hand-tuned threshold of 5 that mirrors the detector's $T$. These diagnostics
-are labelled as such and never merged into the default-configuration headline.
+hand-tuned threshold of 5 that mirrors the detector's $T$. That 5 was set by
+hand to match $T$; it was not found by a search of its own, so the tuned row is
+one point at a comparable threshold and not Snort's best setting. These
+diagnostics are labelled as such and never merged into the
+headline.
 
 \section{Results}
 \label{sec:results}
@@ -187,16 +193,25 @@ are labelled as such and never merged into the default-configuration headline.
 \subsection{Detection}
 The detector matches 155 of 160 held-out campaigns, 0.96875, bootstrap 95\%
 interval 0.944 to 0.988. Seven of the eight families are at 20 of 20;
-threshold-edge SYN is at 15 of 20, and those five misses are the campaigns
-whose probe count sits exactly at the threshold edge, where the generator
-places one seed in four. Table~\ref{tab:perfamily} and
-Figure~\ref{fig:perfamily} give the per-family detail.
+threshold-edge SYN is at 15 of 20, and all five misses are one variant of that
+family. The generator builds threshold-edge campaigns in four variants chosen
+by seed: 20 ports 0.5~s apart, 20 ports 0.55~s apart, 5 ports 70~s apart, and 5
+ports 80~s apart. The last variant spans 320~s from first probe to last, so at
+no instant does a 300~s window hold five distinct destinations, and under the
+rule in Section~\ref{sec:detector} not firing is the correct outcome. The five
+held-out traces carrying that variant, seeds 11, 15, 19, 23 and 27, are exactly
+the five misses. So the miss is a family that sits below the threshold by
+construction rather than a detection error, and it still costs five campaigns,
+which is why this number is 155 and not 160.
+Table~\ref{tab:perfamily} and Figure~\ref{fig:perfamily} give the per-family
+detail.
 
 \begin{table}[t]
 \centering
-\caption{Held-out campaigns matched, twenty per family. v2 is the detector in
-this paper; Zeek is the re-addressed diagnostic and Snort is the tuned $T=5$
-diagnostic, the two baseline runs closest to a fair comparison.}
+\caption{Held-out campaigns matched, twenty per family. Every cell is a count
+of campaigns matched one to one, so each column adds to its total. v2 is the
+detector in this paper; Zeek is the re-addressed diagnostic and Snort is the
+tuned $T=5$ diagnostic, the two baseline runs closest to a fair comparison.}
 \label{tab:perfamily}
 \footnotesize
 \setlength{\tabcolsep}{4pt}
@@ -210,17 +225,19 @@ Horizontal SYN         & 20 &  5 & 20 \\
 FIN-only               & 20 &  0 &  0 \\
 NULL                   & 20 &  0 &  0 \\
 Xmas                   & 20 &  0 &  0 \\
-Repeated vertical      & 20 & 20 & 47$^{*}$ \\
-Repeated horizontal    & 20 & 20 & 47$^{*}$ \\
+Repeated vertical      & 20 & 20 & 20 \\
+Repeated horizontal    & 20 & 20 & 20 \\
 \hline
 Total (of 160)         & 155 & 65 & 100 \\
 \hline
 \end{tabular}
 
 \vspace{2pt}
-{\scriptsize $^{*}$Snort alerts, not campaigns: it fires repeatedly inside one
-campaign. Its tuned run matches 100 of 160 campaigns and carries 3 duplicate
-alerts inside benign campaigns.}
+{\scriptsize $^{*}$Snort fires more than once inside a repeated-burst campaign:
+47 alerts across the twenty repeated-vertical traces and 47 across the
+twenty repeated-horizontal ones, and 3 duplicate alerts inside benign
+campaigns. Those are alerts, not campaigns, which is why they do not appear in
+the cells above.}
 \end{table}
 
 \begin{figure}[t]
@@ -228,10 +245,11 @@ alerts inside benign campaigns.}
 \includegraphics[width=\columnwidth]{figs/fig-perfamily.pdf}
 \caption{Campaigns matched per family, twenty per family, for the detector
 and for the re-addressed Zeek diagnostic. Zeek's package detects fast and
-repeated scans but not the threshold-edge or single-probe families. The tuned
-Snort run is left out of this figure because its per-family counts are alerts
-rather than campaigns; it appears in Table~I instead. Source:
-heldout-scoring and the A5-S2 record.}
+repeated scans, but not the threshold-edge family, and none of FIN-only, NULL
+or Xmas. The tuned Snort run is left out of this figure because its per-family
+counts are alerts rather than campaigns; it appears in
+Table~\ref{tab:perfamily} instead. Source: heldout-scoring and the A5-S2
+record.}
 \label{fig:perfamily}
 \end{figure}
 
@@ -250,9 +268,20 @@ Figure~\ref{fig:configs} shows all seven configurations. Changing only Zeek's
 private-address classification lifts it from 0 to 65 campaigns with 114 alerts
 and 46 expected benign units. Snort's low preset stays at 0; the high preset
 reaches 1; the tuned threshold of 5 reaches 100 campaigns with 327 alerts, 59
-expected benign units and 3 duplicate alerts inside benign campaigns. So at a
-comparable threshold Snort covers the SYN families and none of FIN, NULL or
-Xmas, while the detector covers all five.
+expected benign units and 3 duplicate alerts inside benign campaigns. On the
+same measure over the same traffic, the detector's own held-out run carries 39
+expected benign units and no duplicate alerts, against 46 and 59 for the two
+diagnostics. So at a comparable threshold Snort covers the SYN families and
+none of FIN, NULL or Xmas, while the detector covers all five families.
+
+On threshold-edge SYN the tuned Snort run is at 20 of 20, including the five
+traces whose probes span 320~s, and the detector is at 15. The two engines are
+not counting over the same window, and the run shows it without needing Snort's
+internals: an alert on a 320~s span, and alerts on 4 of the 20 slow-SYN traces
+whose probes are 120 to 240~s apart, are both impossible under a 300~s window
+with a threshold of five. So this family separates two windowing rules rather
+than two sensitivities, and the five misses are what the 300~s window declared
+in Section~\ref{sec:detector} costs on it.
 
 \begin{figure}[t]
 \centering
@@ -366,15 +395,26 @@ $W$, s & $T$ & Recall & Matched & Burden & Viol. \\
 \end{tabular}
 \end{table}
 
-$T$ is the knob that matters. At a ten-second window recall falls from 0.950
-to 0.700 as the threshold goes from 5 to 20; at five minutes it falls from
-0.975 to 0.738. The window changes the outcome only at the lowest threshold,
-where 300~s recovers two more campaigns, and changes nothing for $T\ge10$.
-The selected point is the highest-recall setting that passes the budget, and
-it is also the only one carrying a visible benign burden, 21 units against 10
-elsewhere: the selection bought 2.5 recall points for roughly twice the benign
-alerts. A reader who would rather keep the quieter point is making a defensible
-call. No setting in the grid produced a zero-tolerance violation.
+$T$ is the knob that matters most. At a ten-second window recall falls from
+0.950 to 0.700 as the threshold goes from 5 to 20; at five minutes it falls
+from 0.975 to 0.738. The window matters at two thresholds, not one: at $T=5$
+the 300~s window recovers two more campaigns than 10~s or 60~s, and at $T=20$
+the 10~s window loses three against 60~s and 300~s. Between 60~s and 300~s
+nothing changes at any threshold, and at $T=10$ and $T=15$ all three windows
+give the same recall.
+
+The budget that decides selection has two parts. A zero-tolerance list, where a
+single alert on ordinary sessions, few-port retries, FIN/ACK teardown, or
+vertical service discovery disqualifies the setting; and an expected-alert
+allowance for the three families where alerts are legitimate, with no duplicate
+alerts per unit permitted. All twelve settings passed the budget: none produced
+a zero-tolerance violation, so the allowance never bound and recall decided.
+The selected point is the highest-recall setting that passes both parts, and it
+is the only one carrying a visible benign burden, 21 units
+against 10 elsewhere: the selection bought 2.5 recall points for roughly twice
+the benign alerts. A reader who would rather keep the quieter point is making a
+defensible call; the frozen tie-break would have gone there had recall been
+equal, since it prefers fewer expected alerts per benign unit.
 
 \subsection{Ablation}
 \label{sec:ablation}
@@ -429,15 +469,20 @@ the gap rule the protocol already uses. The detector covers five of them, 5 of
 scanner, fall inside the episode or within 60~s after it, and carry a
 destination address or port the episode actually touched. The miss is the
 16:05 episode, which scans a single port. That is consistent with the design,
-since a one-port episode sits below a five-port threshold, but it is still a
-miss and it is reported as one.
+since a one-port episode sits below a threshold of five distinct destinations,
+but it is still a miss and it is reported as one.
 
 The other 97 alerts are the more useful number. Over the same 2.6 hours they
 come from ten ordinary internal addresses, and they are unmatched by the scan
-labels, which is not the same as being wrong. The benign window makes the
-pattern concrete: twenty minutes of ordinary working traffic, 16:00 to 16:20,
-produced 13 alerts. All thirteen are SYN alerts, twelve of them horizontal,
-meaning one client touching many destinations on one port. That is a normal
+labels, which is not the same as being wrong. A second declared window makes
+the pattern concrete: the first twenty minutes of the label file's benign
+range, 16:00 to 16:20, which contains no alert from the labelled scanner. It
+does contain the 16:05 one-port scan episode, five flows, the same episode the
+detector missed above, and the detector stays silent inside the window as well,
+which is what a one-port episode should produce. The thirteen alerts the window
+does hold all come from ordinary internal clients. All thirteen are SYN alerts,
+twelve of them horizontal, meaning one client touching many destinations on one
+port. That is a normal
 client population, and my generator does not model it: it produces sessions,
 retries, administrative scans and NAT sharing, but not a client that fans out.
 So the synthetic benign burden was not wrong for the traffic it modelled; it
@@ -450,10 +495,10 @@ The main results are synthetic. The corpus comes from a generator I wrote and
 froze, so the detector's 0.97 measures agreement with my own traffic model, not
 with a network. The public-data check in Section~\ref{sec:public} is bounded on
 purpose: one capture day, one declared window chosen to contain the labelled
-episodes, one twenty-minute benign slice, and a mirror rather than the
-publishers' own links. It is a check that the detector meets real traffic at
+episodes, one twenty-minute slice with no alerts from the labelled scanner, and
+a mirror rather than the publishers' own links. It is a check that the detector meets real traffic at
 all, not an estimate of how it would do on a network. The generator's families are also the families the detector
-was designed for; a scan technique outside the five flag patterns is invisible
+was designed for; a scan technique outside those four flag patterns is invisible
 to it, and the three stress families in the corpus, slow SYN, distributed SYN
 and UDP, produce no detections at all and are reported as out-of-scope rather
 than counted.
@@ -471,7 +516,7 @@ counts them rather than ignoring them; a different mix of traffic would shift
 both the skip counts and the throughput.
 
 \section{Conclusion}
-The detector matches 155 of 160 held-out synthetic campaigns, covers five flag
+The detector matches 155 of 160 held-out synthetic campaigns, covers all five
 families where the tuned Snort inspector covers only SYN, and does it inside a
 fraction of a second for campaigns that are not themselves slow. Its two
 design rules do different jobs, and the ablation shows which: distinct-value
@@ -480,7 +525,10 @@ that returns from disappearing. The costs are modest and the limits are
 visible, which is what I wanted from a detector I have to explain.
 
 The code, the frozen generator, every raw record cited here and the
-reproduction scripts are in the public repository. A synthetic 0.97 is not
+reproduction scripts are in the public repository,
+\texttt{github.com/ar-yan9/pcap-workbench}, branch \texttt{research/v2}; every
+record cited in this paper is at commit \texttt{838f1fd} on that branch, and
+the paper source sits beside them. A synthetic 0.97 is not
 evidence about a live network. The public-data check narrows that gap by
 showing where the detector meets real traffic and where my traffic model was
 too kind, and the next step is a capture I do not control at all.
@@ -489,7 +537,7 @@ too kind, and the next step is a capture I do not control at all.
 \sloppy
 \footnotesize
 \bibitem{bro} V.~Paxson, ``Bro: a system for detecting network intruders in
-real-time,'' \emph{Computer Networks}, vol.~31, no.~23--24, pp.~1523--1563,
+real-time,'' \emph{Computer Networks}, vol.~31, no.~23--24, pp.~2435--2463,
 1999. doi:10.1016/S1389-1286(99)00112-7.
 \bibitem{zeek} The Zeek Network Security Monitor. \texttt{docs.zeek.org}
 \bibitem{snort} Snort 3 documentation. \texttt{docs.snort.org}
@@ -504,7 +552,7 @@ Symposium on Security and Privacy}, 2004. doi:10.1109/SECPRI.2004.1301325.
 \bibitem{weaver} N.~Weaver, S.~Staniford, and V.~Paxson, ``Very fast
 containment of scanning worms,'' in \emph{Proc. 13th USENIX Security
 Symposium}, 2004.
-\bibitem{sperotto} A.~Sperotto, G.~Schaffrath, S.~Sadre, C.~Morariu, A.~Pras,
+\bibitem{sperotto} A.~Sperotto, G.~Schaffrath, R.~Sadre, C.~Morariu, A.~Pras,
 and B.~Stiller, ``An overview of IP flow-based intrusion detection,''
 \emph{IEEE Communications Surveys \& Tutorials}, vol.~12, no.~3, pp.~343--356,
 2010. doi:10.1109/SURV.2010.032210.00054.
