@@ -865,6 +865,33 @@ class TimelineTests(unittest.TestCase):
         self.assertNotIn('192.0.2.10', wb.render_html(report))
 
 
+class TimelineInJsonTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path=Path(self.temp.name)/'scan.pcap'
+    def write(self,frames,**kw):
+        self.path.write_bytes(demo.capture(frames,**kw))
+
+    def test_json_carries_the_timeline_the_other_reports_show(self):
+        self.write([demo.tcp_frame(port) for port in range(20, 32)])
+        report = wb.investigate(self.path)
+        self.assertIn('timeline', report)
+        self.assertTrue(report['timeline'])
+        self.assertEqual([row[0] for row in report['timeline']],
+                         sorted(row[0] for row in report['timeline']))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            wb.print_report(report, 'json')
+        self.assertIn('"timeline"', out.getvalue())
+
+    def test_a_zeek_report_has_one_too(self):
+        text = conn_log(conn_row('192.0.2.10', 50000, '198.51.100.20', 80, 'tcp', 100, 2, 900, 5))
+        report = wb.zeek_report(text)
+        self.assertIn('timeline', report)
+        self.assertNotIn('192.0.2.10', json.dumps(report['timeline']))
+
+
 class MarkdownReportTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory()
