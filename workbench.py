@@ -543,7 +543,7 @@ def investigate(path, window=60, ports=10, max_packets=100000, max_bytes=64*1024
                 'first':iso(f['first']),'last':iso(f['last'])} for (a,b,sp,dp,protocol),f in ranked]
     dns_rows=[{'name':pseudonym('dns',name),'query_type':qt,'queries':count}
               for (name,qt),count in queries.most_common(top)]
-    return {'stats':{'capture_records':len(packets),'capture_format':capture_format,'decoded_packets':len(events),
+    report = {'stats':{'capture_records':len(packets),'capture_format':capture_format,'decoded_packets':len(events),
                      'protocol_packets':dict(protocols), 'icmp_types':dict(icmp_types),
                      'tcp_flags':dict(tcp_flags),
                      'first_packet':iso(first_ns) if first_ns is not None else None,
@@ -559,6 +559,8 @@ def investigate(path, window=60, ports=10, max_packets=100000, max_bytes=64*1024
             'alerts':alerts,'notices':notices,
             'settings':{'window_seconds':window,'port_threshold':ports,'top':top,'sort_by':sort_by},
             'scope':'Classic PCAP and PCAPNG Ethernet IPv4/IPv6 TCP/UDP only. Conversations pair reversed five-tuples only; no stream reassembly or payload export. Per-report pseudonyms. Heuristics, not confirmed attacks.'}
+    report['timeline'] = report_timeline(report)
+    return report
 
 
 ZEEK_SCOPE = ('Zeek conn.log only. Counts and pseudonymized directional flows; '
@@ -587,7 +589,7 @@ def zeek_report(text, limit=20, window=60, ports=10):
                   'packets': flow['packets'], 'ip_bytes': flow['ip_bytes'],
                   'connections': flow['connections']}
                  for key, flow in ranked]
-    return {
+    report = {
         'stats': {'source': 'zeek-conn', 'connections': summary['connections'],
                   'protocols': summary['protocols'], 'packets': summary['packets'],
                   'ip_bytes': summary['ip_bytes'], 'directional_flows': len(flows),
@@ -598,12 +600,16 @@ def zeek_report(text, limit=20, window=60, ports=10):
         'settings': {'window_seconds': window, 'port_threshold': ports},
         'scope': ZEEK_SCOPE,
     }
+    report['timeline'] = report_timeline(report)
+    return report
 
 
 def report_timeline(report):
     """The moments worth putting in order: when each alert fired and when each
     of the top flows first appeared, oldest first. A report split into tables
     makes a reader reconstruct the order by hand; this says it once."""
+    if report.get('timeline') is not None:
+        return report['timeline']
     events = []
     for alert in report['alerts']:
         if alert.get('detected_at'):

@@ -72,7 +72,9 @@ Exit codes: **0** = no heuristic alerts in the decoded scope; **1** = review ale
 - A timeline in every report: when each alert fired and when each top flow
   first appeared, oldest first, so an investigation reads forwards instead of
   reconstructing the order from separate tables. The text report prints the
-  first ten events; the HTML and Markdown reports carry all of them.
+  first ten events; the HTML and Markdown reports carry all of them, and the
+  JSON report carries the same list under `timeline` so a client does not have
+  to rebuild it.
 - Capture span in every report: first and last decoded packet time, the
   duration they cover and the packet rate, printed as their own line and kept
   under `stats.first_packet`, `stats.last_packet`, `stats.duration_seconds` and
