@@ -22,7 +22,7 @@ On Linux/macOS, replace `py -3.11` with `python3`. If `demo.pcap` already exists
 
 Expected demo: **13 decoded packets**, **12 TCP + 1 UDP**, **1 DNS question**, and **1 possible-port-scan alert**. At default settings the alert triggers on the tenth distinct destination port. Its evidence is capture packet numbers 1-10. All packets are generated locally with documentation-only addresses and `demo.test`; no real traffic is included or sent.
 
-Exit codes: **0** = no heuristic alerts in the decoded scope; **1** = review alerts; **2** = unsupported header, invalid settings, unavailable input or an incomplete file/limit notice. Skipped protocol counts remain in the report; a zero exit does not mean a capture is safe or completely decoded.
+Exit codes: **0** = no heuristic alerts in the decoded scope; **1** = review alerts; **2** = unsupported header, invalid settings, unavailable input or an incomplete file/limit notice. `--fail-on any|low|medium|high|critical|none` decides which alerts count: the default `any` fails on the first one, a severity name fails only from that level up, and `none` prints the report without failing on alerts at all. Skipped protocol counts remain in the report; a zero exit does not mean a capture is safe or completely decoded.
 
 ## What works now
 
@@ -59,6 +59,11 @@ Exit codes: **0** = no heuristic alerts in the decoded scope; **1** = review ale
   originator/target pair, with the connection uids as evidence. A log cannot
   show SYN flags, so a pair that talks to many ports is reported whether or not
   those connections completed, and the report scope says so.
+- `--fail-on any|low|medium|high|critical|none` (default any) picks the bar for
+  the exit code, so a batch run over many captures can report a medium port
+  scan without the caller treating it as a failure, while a run that could not
+  read its input still exits 2. An alert whose severity the tool does not know
+  never clears a bar; that is a rule to fix, not a finding to trust.
 - `--sort bytes|packets` (default bytes) ranks the top flows by IP bytes or by
   packet count, and the choice is recorded under `settings.sort_by`; a small
   chatty flow and a big quiet one are different findings.
