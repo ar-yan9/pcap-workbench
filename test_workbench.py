@@ -974,3 +974,59 @@ class ZeekScanRuleTests(unittest.TestCase):
         report = wb.zeek_report(conn_log())
         self.assertNotIn('not applied to logs', report['scope'])
         self.assertEqual(report['settings']['port_threshold'], 10)
+
+
+class AlertExitCodeTests(unittest.TestCase):
+    def report(self, *severities):
+        return {'alerts': [{'rule': 'test-rule', 'severity': s} for s in severities]}
+
+    def test_any_is_the_default_bar(self):
+        self.assertEqual(wb.alert_exit_code(self.report()), 0)
+        self.assertEqual(wb.alert_exit_code(self.report('low')), 1)
+        self.assertEqual(wb.alert_exit_code(self.report('critical')), 1)
+
+    def test_a_level_fails_from_that_level_up_only(self):
+        self.assertEqual(wb.alert_exit_code(self.report('medium'), 'medium'), 1)
+        self.assertEqual(wb.alert_exit_code(self.report('medium'), 'high'), 0)
+        self.assertEqual(wb.alert_exit_code(self.report('critical'), 'high'), 1)
+
+    def test_none_never_fails_on_alerts(self):
+        self.assertEqual(wb.alert_exit_code(self.report('critical'), 'none'), 0)
+
+    def test_an_unknown_severity_does_not_clear_a_bar(self):
+        self.assertEqual(wb.alert_exit_code(self.report('urgent'), 'low'), 0)
+
+    def test_an_unknown_threshold_is_refused(self):
+        with self.assertRaises(ValueError):
+            wb.alert_exit_code(self.report('medium'), 'severe')
+
+
+class FailOnCliTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path = Path(self.temp.name) / 'test.pcap'
+
+    def write(self, frames):
+        self.path.write_bytes(demo.capture(frames))
+
+    def test_the_default_bar_still_fails_on_an_alert(self):
+        self.write([demo.tcp_frame(p) for p in range(12)])
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(wb.main([str(self.path)]), 1)
+
+    def test_a_higher_bar_lets_the_medium_scan_through(self):
+        self.write([demo.tcp_frame(p) for p in range(12)])
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(wb.main([str(self.path), '--fail-on', 'high']), 0)
+
+    def test_none_reports_a_noisy_capture_without_failing(self):
+        self.write([demo.tcp_frame(p) for p in range(12)])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(wb.main([str(self.path), '--fail-on', 'none']), 0)
+        self.assertIn('possible-port-scan', out.getvalue())
+
+    def test_an_unreadable_capture_still_exits_two(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(wb.main([str(self.path), '--fail-on', 'none']), 2)
