@@ -767,6 +767,36 @@ def render_markdown(report):
     return '\n'.join(parts)
 
 
+SEVERITY_ORDER = ('low', 'medium', 'high', 'critical')
+
+
+def alert_exit_code(report, fail_on='any'):
+    """The exit code a finished report deserves: 1 when an alert clears the bar.
+
+    A pipeline that runs the workbench over a batch of captures wants to pick
+    its own bar. 'any' keeps the old behaviour of failing on the first alert,
+    a severity name fails only from that level up, and 'none' never fails on
+    alerts, so a noisy capture can still be turned into a report without the
+    caller treating it as an error. A run that could not be read stays at 2,
+    which main() decides before asking this.
+    """
+    alerts = report.get('alerts') or []
+    if fail_on == 'none':
+        return 0
+    if fail_on == 'any':
+        return 1 if alerts else 0
+    if fail_on not in SEVERITY_ORDER:
+        raise ValueError('Invalid failure threshold')
+    bar = SEVERITY_ORDER.index(fail_on)
+    for alert in alerts:
+        severity = alert.get('severity')
+        # An alert with a severity this code does not know is not evidence of
+        # reaching the bar; it is a rule that needs its severity fixed.
+        if severity in SEVERITY_ORDER and SEVERITY_ORDER.index(severity) >= bar:
+            return 1
+    return 0
+
+
 def print_report(report, fmt):
     if fmt == 'json':
         print(json.dumps(report, indent=2))
@@ -839,6 +869,8 @@ def main(argv=None):
     parser.add_argument('--top',type=int,default=20,
                         help='how many flows, conversations and DNS names to list (1-100)')
     parser.add_argument('--format',choices=['text','json','html','md'],default='text')
+    parser.add_argument('--fail-on',choices=['any']+list(SEVERITY_ORDER)+['none'],default='any',
+                        help='which alerts make the exit code 1 (default any)')
     args=parser.parse_args(argv)
     if bool(args.capture) == bool(args.zeek_conn):
         print('Error: give one capture file or --zeek-conn PATH',file=sys.stderr)
@@ -851,14 +883,14 @@ def main(argv=None):
             return 2
         report=zeek_report(text,limit=args.top,window=args.window,ports=args.ports)
         print_report(report,args.format)
-        return 2 if report['notices'] else (1 if report['alerts'] else 0)
+        return 2 if report['notices'] else alert_exit_code(report,args.fail_on)
     try:
         report=investigate(args.capture,args.window,args.ports,args.max_packets,args.max_bytes,args.top,args.sort)
     except (OSError,ValueError,OverflowError):
         print('Error: input unavailable, unsupported PCAP header or invalid limits',file=sys.stderr)
         return 2
     print_report(report,args.format)
-    return 2 if report['notices'] else (1 if report['alerts'] else 0)
+    return 2 if report['notices'] else alert_exit_code(report,args.fail_on)
 
 
 if __name__ == '__main__':
