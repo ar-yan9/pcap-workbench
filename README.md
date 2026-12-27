@@ -45,7 +45,7 @@ Exit codes: **0** = no heuristic alerts in the decoded scope; **1** = review ale
   packet and byte counts and a one-way marker, so the terminal output says what
   the capture actually contained instead of only how much of it there was.
 - An HTML report: `--format html` prints one self-contained page with the
-  summary, alerts, top flows and conversations, no external CSS, scripts or
+  summary, alerts, top flows, hosts and conversations, no external CSS, scripts or
   assets, and every value escaped. It is meant to be mailed or attached, so it
   carries the same per-report pseudonyms and no raw addresses. The summary rows
   carry the same facts as the text report, including the capture span, the TCP
@@ -64,6 +64,12 @@ Exit codes: **0** = no heuristic alerts in the decoded scope; **1** = review ale
   scan without the caller treating it as a failure, while a run that could not
   read its input still exits 2. An alert whose severity the tool does not know
   never clears a bar; that is a rule to fix, not a finding to trust.
+- A per-host table in every report: each host's packets and bytes, how many
+  destination ports it contacted, how many source ports it served, and how many
+  peers it talked to. A flow list answers "what talked"; this answers "who was
+  busy", which is the first question about an unfamiliar capture, and keeping
+  contacted and served ports apart stops a server and a scanner from looking
+  alike. Hosts are pseudonymized like everything else and cut to `--top`.
 - `--sort bytes|packets` (default bytes) ranks the top flows by IP bytes or by
   packet count, and the choice is recorded under `settings.sort_by`; a small
   chatty flow and a big quiet one are different findings.
