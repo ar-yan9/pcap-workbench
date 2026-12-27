@@ -543,6 +543,32 @@ def investigate(path, window=60, ports=10, max_packets=100000, max_bytes=64*1024
                 'first':iso(f['first']),'last':iso(f['last'])} for (a,b,sp,dp,protocol),f in ranked]
     dns_rows=[{'name':pseudonym('dns',name),'query_type':qt,'queries':count}
               for (name,qt),count in queries.most_common(top)]
+    # Who moved the traffic. A flow list answers "what talked"; this answers
+    # "who was busy", which is the first question about a capture nobody has
+    # seen before. Ports are kept apart by direction: a host that contacts many
+    # ports is not the same finding as a host that serves many.
+    host_stats = {}
+    for event in events:
+        if 'sport' not in event:
+            continue
+        for addr, peer, contacted, served in (
+                (event['src'], event['dst'], event['dport'], None),
+                (event['dst'], event['src'], None, event['sport'])):
+            host = host_stats.setdefault(addr, {'packets': 0, 'ip_bytes': 0,
+                                                'contacted': set(), 'served': set(),
+                                                'peers': set()})
+            host['packets'] += 1
+            host['ip_bytes'] += event['bytes']
+            if contacted is not None:
+                host['contacted'].add(contacted)
+            if served is not None:
+                host['served'].add(served)
+            host['peers'].add(peer)
+    host_rows = [{'host': pseudonym('ip', addr), 'packets': host['packets'],
+                  'ip_bytes': host['ip_bytes'], 'ports_contacted': len(host['contacted']),
+                  'ports_served': len(host['served']), 'peers': len(host['peers'])}
+                 for addr, host in sorted(host_stats.items(),
+                                          key=lambda kv: (-kv[1]['ip_bytes'], kv[0]))[:top]]
     report = {'stats':{'capture_records':len(packets),'capture_format':capture_format,'decoded_packets':len(events),
                      'protocol_packets':dict(protocols), 'icmp_types':dict(icmp_types),
                      'tcp_flags':dict(tcp_flags),
@@ -555,7 +581,7 @@ def investigate(path, window=60, ports=10, max_packets=100000, max_bytes=64*1024
                      'total_directional_flows':len(flows),'conversations':len(convs),
                      'one_way_conversations':one_way,'dns_questions':sum(queries.values()),
                      'snaplen_truncated_records':sum(p['captured']<p['original'] for p in packets)},
-            'top_flows':flow_rows, 'conversations':conv_rows[:top], 'dns_queries':dns_rows,
+            'top_flows':flow_rows, 'hosts':host_rows, 'conversations':conv_rows[:top], 'dns_queries':dns_rows,
             'alerts':alerts,'notices':notices,
             'settings':{'window_seconds':window,'port_threshold':ports,'top':top,'sort_by':sort_by},
             'scope':'Classic PCAP and PCAPNG Ethernet IPv4/IPv6 TCP/UDP only. Conversations pair reversed five-tuples only; no stream reassembly or payload export. Per-report pseudonyms. Heuristics, not confirmed attacks.'}
@@ -663,6 +689,8 @@ def report_tables(report):
                            c['packets_a_to_b'], c['packets_b_to_a'], 'yes' if c['answered'] else 'no')
                           for c in report.get('conversations', [])],
         'dns': [(d['name'], d['query_type'], d['queries']) for d in report.get('dns_queries', [])],
+        'hosts': [(h['host'], h['packets'], h['ip_bytes'], h['ports_contacted'],
+                   h['ports_served'], h['peers']) for h in report.get('hosts') or []],
     }
 
 
@@ -685,6 +713,7 @@ def render_html(report):
     flow_rows = tables['flows']
     conv_rows = tables['conversations']
     dns_rows = tables['dns']
+    host_rows = tables['hosts']
     timeline_rows = report_timeline(report)
     notices = ''.join('<li>%s</li>' % escape(str(n)) for n in report['notices'])
 
@@ -715,6 +744,7 @@ small { color: #666; }
 %s
 %s
 %s
+%s
 </body>
 </html>
 """ % (escape(report['scope']),
@@ -725,6 +755,9 @@ small { color: #666; }
                if flow_rows else '<p>None.</p>'),
        section('Timeline', rows(timeline_rows, ('Time', 'Kind', 'Detail')))
        if timeline_rows else '',
+       section('Hosts', rows(host_rows, ('Host', 'Packets', 'Bytes', 'Ports contacted',
+                                         'Ports served', 'Peers'))
+               if host_rows else '<p>None.</p>'),
        section('Conversations', rows(conv_rows, ('Peer A', 'Port', 'Peer B', 'Port', 'Protocol',
                                                  'A to B packets', 'B to A packets', 'Answered'))
                if conv_rows else '<p>None.</p>'),
@@ -757,6 +790,8 @@ def render_markdown(report):
                                    tables['flows']) if tables['flows'] else 'None.', '',
              '## Timeline', table(['Time', 'Kind', 'Detail'], report_timeline(report))
              if report_timeline(report) else 'None.', '',
+             '## Hosts', table(['Host', 'Packets', 'Bytes', 'Ports contacted', 'Ports served', 'Peers'],
+                               tables['hosts']) if tables['hosts'] else 'None.', '',
              '## Conversations', table(['Peer A', 'Port', 'Peer B', 'Port', 'Protocol',
                                         'A to B packets', 'B to A packets', 'Answered'],
                                        tables['conversations']) if tables['conversations'] else 'None.',
@@ -838,6 +873,13 @@ def print_report(report, fmt):
             print('Top DNS queries:')
             for row in dns:
                 print('  %s %s queries=%d' % (row['name'], row['query_type'], row['queries']))
+        hosts = report.get('hosts') or []
+        if hosts:
+            print('Top hosts:')
+            for host in hosts[:5]:
+                print('  %s packets=%d bytes=%d ports_contacted=%d ports_served=%d peers=%d'
+                      % (host['host'], host['packets'], host['ip_bytes'],
+                         host['ports_contacted'], host['ports_served'], host['peers']))
         conversations = report.get('conversations') or []
         if conversations:
             print('Top conversations:')

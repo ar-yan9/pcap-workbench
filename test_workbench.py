@@ -1030,3 +1030,49 @@ class FailOnCliTests(unittest.TestCase):
     def test_an_unreadable_capture_still_exits_two(self):
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(wb.main([str(self.path), '--fail-on', 'none']), 2)
+
+
+class HostSummaryTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path = Path(self.temp.name) / 'test.pcap'
+
+    def write(self, frames):
+        self.path.write_bytes(demo.capture(frames))
+
+    def test_hosts_say_who_was_busy(self):
+        self.write([demo.tcp_frame(p) for p in range(12)])
+        report = wb.investigate(self.path)
+        hosts = report['hosts']
+        self.assertEqual(len(hosts), 2)
+        scanner = hosts[0]
+        self.assertEqual(scanner['ports_contacted'], 12)
+        self.assertEqual(scanner['ports_served'], 0)
+        self.assertEqual(scanner['packets'], 12)
+        self.assertEqual(scanner['peers'], 1)
+        target = hosts[1]
+        self.assertEqual(target['ports_contacted'], 0)
+        self.assertEqual(target['ports_served'], 1)
+
+    def test_hosts_are_pseudonymized_like_the_rest(self):
+        self.write([demo.tcp_frame(443)])
+        hosts = wb.investigate(self.path)['hosts']
+        self.assertTrue(all(h['host'].startswith('ip-') for h in hosts))
+        self.assertNotIn('10.', str(hosts))
+
+    def test_every_renderer_shows_the_hosts(self):
+        self.write([demo.tcp_frame(p) for p in range(12)])
+        report = wb.investigate(self.path)
+        self.assertIn('## Hosts', wb.render_markdown(report))
+        self.assertIn('<h2>Hosts</h2>', wb.render_html(report))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            wb.main([str(self.path)])
+        self.assertIn('Top hosts:', out.getvalue())
+
+    def test_a_zeek_report_says_none_instead_of_breaking(self):
+        report = wb.zeek_report(conn_log())
+        self.assertNotIn('hosts', report)
+        self.assertIn('<h2>Hosts</h2><p>None.</p>', wb.render_html(report))
+        self.assertIn('## Hosts\nNone.', wb.render_markdown(report))
