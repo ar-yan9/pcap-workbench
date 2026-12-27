@@ -1,8 +1,16 @@
 # PCAP Investigation Workbench
 
+**Demo (real terminal run, 14 s):** a synthetic capture is generated locally, then the workbench decodes it, summarizes the flows, and flags one source sending SYNs to ten ports as a possible port scan.
+
+https://github.com/user-attachments/assets/90acf947-1087-46e0-91a0-aca2781d6522
+
 Offline Python analysis of **classic PCAP and PCAPNG** captures. It summarizes directional IPv4/IPv6 TCP/UDP flows, counts DNS questions, and flags a source sending TCP SYN packets to many ports on one target within a time window. It reads a file; it never captures live traffic, sends packets, probes hosts or contacts servers.
 
 This is a working investigation starter inspired by offline network-analysis tools, **not a Zeek replacement**, intrusion-prevention system or confirmed-attack detector. [Zeek's official guide](https://docs.zeek.org/en/master/quickstart.html) describes its broader offline-PCAP workflow. The [classic-PCAP format reference](https://wiki.wireshark.org/Development/LibpcapFileFormat) explains capture headers and record framing.
+
+**Status:** complete for its stated scope: an offline investigation starter, not a Zeek replacement or an intrusion-detection system.
+**Stack:** Python 3.10+ standard library only. No third-party packages, no live capture, no network calls.
+**Tests:** 133 unit tests. CI runs them on Ubuntu 24.04 and Windows 2022 across Python 3.10-3.13, green on main.
 
 ## Windows quick start
 
