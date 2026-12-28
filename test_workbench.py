@@ -1076,3 +1076,25 @@ class HostSummaryTests(unittest.TestCase):
         self.assertNotIn('hosts', report)
         self.assertIn('<h2>Hosts</h2><p>None.</p>', wb.render_html(report))
         self.assertIn('## Hosts\nNone.', wb.render_markdown(report))
+
+
+class TextSummaryTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path = Path(self.temp.name) / 'test.pcap'
+        self.path.write_bytes(demo.capture([demo.tcp_frame(443), demo.dns_frame()]))
+
+    def text(self, *args):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            wb.main([str(self.path), *args])
+        return out.getvalue()
+
+    def test_text_report_prints_the_summary_rows_not_a_raw_dict(self):
+        text = self.text()
+        self.assertIn('Decoded packets: 2', text)
+        self.assertIn('DNS questions: 1', text)
+        self.assertNotIn("Stats: {", text)
+        # the rows the lines above already carry are not printed twice
+        self.assertEqual(text.count('Capture span'), 1)
