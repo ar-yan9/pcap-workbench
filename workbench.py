@@ -889,7 +889,15 @@ def print_report(report, fmt):
                       % (conv['peer_a'], conv['port_a'], conv['peer_b'], conv['port_b'],
                          conv['protocol'], conv['packets_a_to_b'], conv['packets_b_to_a'],
                          conv['bytes_a_to_b'], conv['bytes_b_to_a'], one_way))
-    print('Stats:', stats)
+    # The same summary rows the HTML and Markdown reports print, in the same words,
+    # instead of a raw dict dump. Labels the lines above already covered are skipped
+    # so the terminal does not say the same thing twice.
+    already_said = {'Capture span', 'Capture span (s)', 'TCP flags', 'ICMP types',
+                    'Source', 'Connections'}
+    for label, value in report_tables(report)['summary']:
+        if label in already_said:
+            continue
+        print('%s: %s' % (label, value))
     for alert in report['alerts']:
         print('{rule} [{severity}] {source} -> {target}; ports={distinct_destination_ports}; packets={evidence_packets}'.format(**alert))
     for notice in report['notices']:
