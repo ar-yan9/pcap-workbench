@@ -166,7 +166,14 @@ Only analyze captures you own, are authorized to inspect, or that were intention
 
 77 synthetic tests cover all four classic file magic variants, PCAPNG endian/timestamp variants, multi-section captures (byte-order changes, per-section interface tables, malformed or unsupported later sections) and block handling, VLANs, IPv4/IPv6, IPv6 extension/fragment skips, malformed framing/transport headers, DNS bounds, compression pointers/loops/hop caps, multi-question messages, resource limits, redaction, port thresholds, inclusive windows, repeated ports, SYN/ACK exclusion, ICMPv4/ICMPv6 type counts and malformed ICMP, Zeek conn.log field-name reading, unset values, skipped rows and the --zeek-conn CLI path, conversation pairing, one-way detection, initiator sides, exit states and overwrite protection. CI runs on Windows 2022 and Ubuntu 24.04 with Python 3.10-3.13.
 
-Next real work: a local investigation UI and timeline; benchmarks against known safe capture fixtures. These are roadmap items, not delivered features. Learn the binary parser, five-tuple grouping and window rule before claiming interview ownership or production deployment.
+Known safe capture fixtures are in place: `test_safe_fixtures.py` builds the ordinary
+traffic shapes a scan rule must never fire on - one client repeating one service, a
+server answering many clients, DNS lookups alone, one client visiting many hosts on
+443 - and asserts zero alerts, with a final case that the scan rule still fires on the
+real shape, so the guard cannot quietly disarm the rule it is protecting.
+
+Next real work: a local investigation UI and timeline; benchmarks against the safe
+capture fixtures. These are roadmap items, not delivered features. Learn the binary parser, five-tuple grouping and window rule before claiming interview ownership or production deployment.
 
 ## Reproducible port-scan study artifacts (revision 3)
 
