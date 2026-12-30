@@ -409,7 +409,7 @@ def zeek_scan_alerts(rows, window, ports, pseudonym):
     weaker signal, and the alert says so by naming the connections as evidence
     rather than packets.
     """
-    queues, emitted, alerts = defaultdict(deque), set(), []
+    queues, last_alert, alerts = defaultdict(deque), {}, []
     timed = [(ts, row) for ts, row in ((_seconds(row.get('ts')), row) for row in rows) if ts is not None]
     for ts, row in sorted(timed, key=lambda item: (item[0], str(item[1].get('uid', '')))):
         orig, resp = row.get('id.orig_h'), row.get('id.resp_h')
@@ -421,8 +421,9 @@ def zeek_scan_alerts(rows, window, ports, pseudonym):
             queue.popleft()
         queue.append((ts, _port(row.get('id.resp_p')), row.get('uid') or ''))
         distinct = {port for _, port, _ in queue}
-        if len(distinct) >= ports and pair not in emitted:
-            emitted.add(pair)
+        previous = last_alert.get(pair)
+        if len(distinct) >= ports and (previous is None or queue[0][0] > previous):
+            last_alert[pair] = ts
             alerts.append({'rule': 'possible-port-scan', 'severity': 'medium',
                            'source': pseudonym('ip', orig), 'target': pseudonym('ip', resp),
                            'distinct_destination_ports': len(distinct),
@@ -477,7 +478,7 @@ def investigate(path, window=60, ports=10, max_packets=100000, max_bytes=64*1024
         span_seconds = 0.0
     pseudonym = pseudonymizer()
     flows, queries = {}, Counter()
-    queues, emitted, alerts = defaultdict(deque), set(), []
+    queues, last_alert, alerts = defaultdict(deque), {}, []
     for event in sorted(events, key=lambda e:(e['time_ns'], e['number'])):
         if 'sport' not in event:
             continue  # ICMP has no ports, so it belongs in the counts but in no flow
@@ -497,8 +498,13 @@ def investigate(path, window=60, ports=10, max_packets=100000, max_bytes=64*1024
                 queue.popleft()
             queue.append(event)
             unique={e['dport'] for e in queue}
-            if len(unique) >= ports and pair not in emitted:
-                emitted.add(pair)
+            # One alert per burst, not one per pair per report: once every
+            # packet of the earlier burst has slid out of the window, what is
+            # left is a new burst and it gets its own alert with its own
+            # evidence, instead of being hidden behind the first one.
+            previous = last_alert.get(pair)
+            if len(unique) >= ports and (previous is None or queue[0]['time_ns'] > previous):
+                last_alert[pair] = event['time_ns']
                 alerts.append({'rule':'possible-port-scan', 'severity':'medium',
                                'source':pseudonym('ip',pair[0]), 'target':pseudonym('ip',pair[1]),
                                'distinct_destination_ports':len(unique), 'detected_at':iso(event['time_ns']),
