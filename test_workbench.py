@@ -90,6 +90,25 @@ class CaptureTests(unittest.TestCase):
     def test_syn_ack_not_scan(self):
         self.write([demo.tcp_frame(p,18) for p in range(12)])
         self.assertEqual(self.run_report()['alerts'],[])
+    def test_a_later_burst_gets_its_own_alert(self):
+        # Two bursts ten minutes apart: the first has slid out of the window
+        # by the time the second arrives, so the second is its own finding.
+        base = 1767225600
+        frames = [demo.tcp_frame(p) for p in range(10)]
+        frames += [demo.tcp_frame(p) for p in range(20, 30)]
+        times = [base + i for i in range(10)] + [base + 600 + i for i in range(10)]
+        self.write(frames, times=times)
+        r = self.run_report()
+        self.assertEqual(len(r['alerts']), 2)
+        self.assertEqual(r['alerts'][0]['evidence_packets'], list(range(1, 11)))
+        self.assertEqual(r['alerts'][1]['evidence_packets'], list(range(11, 21)))
+
+    def test_one_burst_is_still_one_alert(self):
+        # Twenty ports inside one window is one burst, however many ports it
+        # reaches, and it must not read as two findings.
+        self.write([demo.tcp_frame(p) for p in range(20)])
+        self.assertEqual(len(self.run_report()['alerts']), 1)
+
     def test_window_expires(self):
         self.write([demo.tcp_frame(p) for p in range(12)])
         self.assertEqual(self.run_report(window=2)['alerts'],[])
@@ -943,6 +962,15 @@ class MarkdownReportTests(unittest.TestCase):
 class ZeekScanRuleTests(unittest.TestCase):
     def scan(self, rows, **kw):
         return wb.zeek_report(conn_log(*rows), **kw)['alerts']
+
+    def test_a_later_burst_gets_its_own_alert_too(self):
+        rows = [conn_row('192.0.2.10', 50000 + i, '198.51.100.20', 20 + i, 'tcp', 100, 2, 0, 0,
+                         ts=1.0 + i, uid='A%d' % i) for i in range(10)]
+        rows += [conn_row('192.0.2.10', 50000 + i, '198.51.100.20', 40 + i, 'tcp', 100, 2, 0, 0,
+                          ts=600.0 + i, uid='B%d' % i) for i in range(10)]
+        alerts = self.scan(rows)
+        self.assertEqual(len(alerts), 2)
+        self.assertEqual(alerts[1]['evidence_connections'][0], 'B0')
 
     def test_ten_ports_from_one_source_raise_the_alert(self):
         rows = [conn_row('192.0.2.10', 50000 + i, '198.51.100.20', 20 + i, 'tcp', 100, 2, 0, 0,

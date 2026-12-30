@@ -41,11 +41,14 @@ def dns_frame():
     return frame(17,udp,dst='203.0.113.53')
 
 
-def capture(frames,order='<',nano=False):
+def capture(frames,order='<',nano=False,times=None):
     magic={( '<',False):b'\xd4\xc3\xb2\xa1',('>',False):b'\xa1\xb2\xc3\xd4',('<',True):b'\x4d\x3c\xb2\xa1',('>',True):b'\xa1\xb2\x3c\x4d'}[(order,nano)]
     result=magic+struct.pack(order+'HHIIII',2,4,0,0,65535,1)
     for i,data in enumerate(frames):
-        result+=struct.pack(order+'IIII',1767225600+i,0,len(data),len(data))+data
+        # times lets a test space packets out, which a rule with a time window
+        # needs: one second apart per frame cannot express a burst an hour later.
+        stamp = times[i] if times is not None else 1767225600+i
+        result+=struct.pack(order+'IIII',stamp,0,len(data),len(data))+data
     return result
 
 

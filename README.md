@@ -154,7 +154,9 @@ here checksums, reassembles or resolves anything.
 ## Coverage and honest limits
 
 Linux cooked capture, raw-IP link types, ARP, IPv4/IPv6 fragments, IPv6 extension headers and jumbo payloads, TCP stream reassembly, TCP DNS, encrypted-DNS interpretation, extended-label (0x40/0x80) DNS names and HTTP/TLS parsing are unsupported. DNS messages declaring more than 64 questions have the rest ignored; questions that stop parsing mid-message still count the ones decoded. PCAPNG support is limited to major version 1, Ethernet link type 1 and micro/nanosecond timestamp resolution; interfaces with other link types or timestamp bases have their packets skipped with notices. A later section declaring another major version, or anything past 4096 sections, stops the read with a notice while keeping the packets decoded so far. Unsupported/malformed packets are counted by reason. ICMP is counted by type name only: codes, payload bytes and quoted inner packets
-are not exported, and ICMP never contributes a flow or a conversation. Checksums are not validated. TCP flags describe observed packets, not successful connections. A source/target pair is alerted once per report; separate later bursts are not separate alerts.
+are not exported, and ICMP never contributes a flow or a conversation. Checksums are not validated. TCP flags describe observed packets, not successful connections. A burst is alerted once, not once per pair per report: a second burst whose
+packets all arrive after the earlier burst has left the window gets its own
+alert and its own evidence.
 
 Snap-length truncation counts are visible. Packets too short for their advertised IPv4/IPv6 size are skipped; malformed record framing stops analysis with a notice. Default input bounds are 100,000 records and 64 MiB of consumed record data including headers. Declared snap length is capped at 16 MiB. Valid records/events are held in memory for sorting, so this is not a large-capture streaming engine. Top-20 displays do not show every flow/query, though total counts are reported.
 
