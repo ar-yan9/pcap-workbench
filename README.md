@@ -10,7 +10,9 @@ This is a working investigation starter inspired by offline network-analysis too
 
 **Status:** complete for its stated scope: an offline investigation starter, not a Zeek replacement or an intrusion-detection system.
 **Stack:** Python 3.10+ standard library only. No third-party packages, no live capture, no network calls.
-**Tests:** 133 unit tests. CI runs them on Ubuntu 24.04 and Windows 2022 across Python 3.10-3.13, green on main.
+**Tests:** 143 unit tests (128 on the workbench, 9 on the Zeek conn.log import,
+6 safe-capture fixtures). CI runs them on Ubuntu 24.04 and Windows 2022 across
+Python 3.10-3.13, green on main.
 
 ## Windows quick start
 
@@ -166,7 +168,7 @@ Only analyze captures you own, are authorized to inspect, or that were intention
 
 ## Tests and next milestones
 
-77 synthetic tests cover all four classic file magic variants, PCAPNG endian/timestamp variants, multi-section captures (byte-order changes, per-section interface tables, malformed or unsupported later sections) and block handling, VLANs, IPv4/IPv6, IPv6 extension/fragment skips, malformed framing/transport headers, DNS bounds, compression pointers/loops/hop caps, multi-question messages, resource limits, redaction, port thresholds, inclusive windows, repeated ports, SYN/ACK exclusion, ICMPv4/ICMPv6 type counts and malformed ICMP, Zeek conn.log field-name reading, unset values, skipped rows and the --zeek-conn CLI path, conversation pairing, one-way detection, initiator sides, exit states and overwrite protection. CI runs on Windows 2022 and Ubuntu 24.04 with Python 3.10-3.13.
+143 tests cover all four classic file magic variants, PCAPNG endian/timestamp variants, multi-section captures (byte-order changes, per-section interface tables, malformed or unsupported later sections) and block handling, VLANs, IPv4/IPv6, IPv6 extension/fragment skips, malformed framing/transport headers, DNS bounds, compression pointers/loops/hop caps, multi-question messages, resource limits, redaction, port thresholds, inclusive windows, repeated ports, SYN/ACK exclusion, ICMPv4/ICMPv6 type counts and malformed ICMP, Zeek conn.log field-name reading, unset values, skipped rows and the --zeek-conn CLI path, conversation pairing, one-way detection, initiator sides, exit states and overwrite protection, and the ordinary-traffic fixtures the scan rule must stay quiet on. A second scan burst, arriving after every packet of the first has left the window, is its own alert with its own evidence. CI runs on Windows 2022 and Ubuntu 24.04 with Python 3.10-3.13.
 
 Known safe capture fixtures are in place: `test_safe_fixtures.py` builds the ordinary
 traffic shapes a scan rule must never fire on - one client repeating one service, a
@@ -193,4 +195,4 @@ python3 evaluate.py evaluated_workbench.py data/eval.pcap data/eval.labels
 python3 benchmark.py evaluated_workbench.py
 ```
 
-Use `py -3.11` instead of `python3` on Windows for evaluation/verification. The RSS benchmark requires Linux (`os.wait4`). See the archive README for metric definitions, fixture changes, seeds, and benchmark limits. Default alert precision is 2/3, event recall is 2/5, and the event-unit matrix is TP=2/FN=3/FP=1/TN=2. These synthetic fixture scores do not establish real-world accuracy or superiority over Snort/Zeek. Detector implementation remains pinned to `063ad1d4d75de970fbf84c7c5d5f46ef9709e36f`.
+Use `py -3.11` instead of `python3` on Windows for evaluation/verification. The RSS benchmark requires Linux (`os.wait4`). See the archive README for metric definitions, fixture changes, seeds, and benchmark limits. Default alert precision is 2/3, event recall is 2/5, and the event-unit matrix is TP=2/FN=3/FP=1/TN=2 over eight evaluation units: five attack episodes, two benign episodes and one background control. The archive README states plainly that no Snort or Zeek run was performed, so these numbers support no comparison with either tool, and a synthetic single-scenario study does not establish real-world accuracy. Detector implementation remains pinned to `063ad1d4d75de970fbf84c7c5d5f46ef9709e36f`.
